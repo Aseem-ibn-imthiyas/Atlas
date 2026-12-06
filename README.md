@@ -1,4 +1,4 @@
-# atlas
+# Atlas
 
 Atlas - Offline-First Travel Planner and Destination Discovery App
 
