@@ -2,7 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:atlas/features/create_trip/presentation/screens/create_trip_screen.dart';
+import 'package:atlas/features/trips/presentation/screens/create_trip_screen.dart';
 
 // -----------------------------------------------------------------------------
 // EDIT TRIP SCREEN

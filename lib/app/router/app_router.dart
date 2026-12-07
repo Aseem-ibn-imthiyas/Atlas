@@ -6,31 +6,37 @@ import 'package:atlas/features/authentication/presentation/screens/sign_in_scree
 import 'package:atlas/features/authentication/presentation/screens/sign_up_screen.dart';
 import 'package:atlas/features/authentication/presentation/screens/forgot_password_screen.dart';
 import 'package:atlas/features/authentication/presentation/screens/check_mail_screen.dart';
+
 import 'package:atlas/features/home/presentation/screens/home_screen.dart';
+
 import 'package:atlas/features/explore/presentation/screens/explore_screen.dart';
-import 'package:atlas/features/destination_details/screens/destination_details_screen.dart';
+import 'package:atlas/features/explore/presentation/screens/destination_details_screen.dart';
+
 import 'package:atlas/features/trips/presentation/screens/my_trips_screen.dart';
-import 'package:atlas/features/create_trip/presentation/screens/create_trip_screen.dart';
-import 'package:atlas/features/edit_trip/presentation/screens/edit_trip_screen.dart';
-import 'package:atlas/features/trip_details/presentation/screens/trip_details_screen.dart';
+import 'package:atlas/features/trips/presentation/screens/create_trip_screen.dart';
+import 'package:atlas/features/trips/presentation/screens/edit_trip_screen.dart';
+import 'package:atlas/features/trips/presentation/screens/trip_details_screen.dart';
+
 import 'package:atlas/features/trip_itinerary/presentation/screens/trip_itinerary_screen.dart';
-import 'package:atlas/features/add_activity/presentation/screens/add_activity_screen.dart';
-import 'package:atlas/features/edit_activity/presentation/screens/edit_activity_screen.dart';
-import 'package:atlas/features/view_activity/presentation/screens/view_activity_screen.dart';
+import 'package:atlas/features/trip_itinerary/presentation/screens/add_activity_screen.dart';
+import 'package:atlas/features/trip_itinerary/presentation/screens/edit_activity_screen.dart';
+import 'package:atlas/features/trip_itinerary/presentation/screens/view_activity_screen.dart';
+
 import 'package:atlas/features/journal/presentation/screens/journal_screen.dart';
-import 'package:atlas/features/create_journal_entry/presentation/screens/create_journal_entry_screen.dart';
-import 'package:atlas/features/edit_journal_entry/presentation/screens/edit_journal_entry_screen.dart';
-import 'package:atlas/features/view_journal_entry/presentation/screens/view_journal_entry_screen.dart';
+import 'package:atlas/features/journal/presentation/screens/create_journal_entry_screen.dart';
+import 'package:atlas/features/journal/presentation/screens/edit_journal_entry_screen.dart';
+import 'package:atlas/features/journal/presentation/screens/view_journal_entry_screen.dart';
+
 import 'package:atlas/features/saved_places/presentation/screens/saved_places_screen.dart';
+
 import 'package:atlas/features/settings/presentation/screens/settings_screen.dart';
-import 'package:atlas/shared/widgets/animated_navigation_bar.dart';
 import 'package:atlas/features/settings/presentation/screens/edit_profile_screen.dart';
 import 'package:atlas/features/settings/presentation/screens/security_privacy_screen.dart';
 import 'package:atlas/features/settings/presentation/screens/language_screen.dart';
 import 'package:atlas/features/settings/presentation/screens/terms_screen.dart';
 import 'package:atlas/features/settings/presentation/screens/about_atlas_screen.dart';
-import 'package:atlas/features/notifications/presentation/screens/notification_screen.dart';
 
+import 'package:atlas/features/notifications/presentation/screens/notification_screen.dart';
 
 class AppRouter {
   static final GoRouter router = GoRouter(

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "142604627874",
+    "project_id": "atlas-travel-planner-b5b34",
+    "storage_bucket": "atlas-travel-planner-b5b34.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:142604627874:android:948fa59c2e8ff2d4ee4cfb",
+        "android_client_info": {
+          "package_name": "com.example.atlas"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBwq7_kWTFBYeX4_ogn16DvDKAfT3qyXy4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
