@@ -1,18 +1,162 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'dart:io';
 
-class TripDetailsScreen extends StatelessWidget {
-  const TripDetailsScreen({super.key});
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:atlas/core/services/trip_service.dart';
+import 'package:atlas/core/services/activity_service.dart';
+
+
+
+class TripDetailsScreen extends StatefulWidget {
+  final String tripId;
+
+  const TripDetailsScreen({
+    super.key,
+    required this.tripId,
+  });
+
+  @override
+  State<TripDetailsScreen> createState() => _TripDetailsScreenState();
+}
+
+class _TripDetailsScreenState extends State<TripDetailsScreen> {
+  final TripService _tripService = TripService();
+
+  Map<String, dynamic>? _trip;
+  bool _isLoading = true;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTrip();
+  }
+
+  Future<void> _loadTrip() async {
+    try {
+      final trip = await _tripService.getTrip(widget.tripId);
+
+      if (!mounted) return;
+
+      setState(() {
+        _trip = trip;
+        _isLoading = false;
+        _errorMessage = trip == null ? 'Trip not found.' : null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _isLoading = false;
+        _errorMessage = e.toString();
+      });
+    }
+  }
 
   void _showMessage(BuildContext context, String message) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+      ),
     );
+  }
+
+  String _getTripStatus(Map<String, dynamic> trip) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    final start = (trip['startDate'] as Timestamp).toDate();
+    final end = (trip['endDate'] as Timestamp).toDate();
+
+    final startDate = DateTime(start.year, start.month, start.day);
+    final endDate = DateTime(end.year, end.month, end.day);
+
+    if (today.isBefore(startDate)) return 'Upcoming';
+    if (today.isAfter(endDate)) return 'Completed';
+    return 'Ongoing';
+  }
+
+  String _formatDestination(Map<String, dynamic> trip) {
+    final destination = (trip['destination'] ?? '').toString();
+    final district = (trip['destinationDistrict'] ?? '').toString();
+
+    if (district.trim().isEmpty) return destination;
+
+    return '$destination, $district';
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_isLoading) {
+      return const Scaffold(
+        backgroundColor: Color(0xFFF7FCFC),
+        body: Center(
+          child: CircularProgressIndicator(
+            color: Color(0xFF20AFAF),
+          ),
+        ),
+      );
+    }
+
+    if (_errorMessage != null || _trip == null) {
+      return Scaffold(
+        backgroundColor: const Color(0xFFF7FCFC),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(25),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.error_outline,
+                  size: 42,
+                  color: Color(0xFF168B9A),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  _errorMessage ?? 'Trip not found.',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 16),
+                ElevatedButton(
+                  onPressed: () {
+                    setState(() {
+                      _isLoading = true;
+                      _errorMessage = null;
+                    });
+                    _loadTrip();
+                  },
+                  child: const Text('Try Again'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final trip = _trip!;
+    final status = _getTripStatus(trip);
+    final destination = _formatDestination(trip);
+
+    final startDate = (trip['startDate'] as Timestamp).toDate();
+
+    final coverImage = (trip['coverImage'] ?? '').toString();
+    final notes = (trip['notes'] ?? '').toString().trim();
+    final updatedAt = trip['updatedAt'];
+
+    final travellingWith =
+    (trip['travellingWith'] ?? 'Not specified').toString();
+
+    final travellerCount = travellingWith == 'Partner'
+        ? '2 Travelers'
+        : travellingWith == 'Solo'
+        ? '1 Traveler'
+        : 'Travel group';
+
     return Scaffold(
       backgroundColor: const Color(0xFFF7FCFC),
       body: SafeArea(
@@ -24,43 +168,104 @@ class TripDetailsScreen extends StatelessWidget {
             children: [
               const TripDetailsHeader(),
               const SizedBox(height: 32),
-              const TripHeroCard(),
+
+              TripHeroCard(
+                image: coverImage,
+                location: destination,
+                status: status,
+              ),
+
               const SizedBox(height: 18),
-              const TripInformation(),
+
+              TripInformation(
+                tripName: (trip['tripName'] ?? '').toString(),
+                destination: destination,
+                description: (trip['description'] ?? '').toString(),
+                tripType: (trip['tripType'] ?? '').toString(),
+              ),
+
               const SizedBox(height: 14),
-              const TripProgressCard(),
-              const SizedBox(height: 24),
+
               TripItinerary(
-                onViewFullItinerary: () =>
-                    _showMessage(context, 'Full itinerary coming soon.'),
-                onAddActivity: (day) =>
-                    _showMessage(context, 'Add activity to Day $day coming soon.'),
+                tripId: widget.tripId,
+                startDate: (trip['startDate'] as Timestamp).toDate(),
+                endDate: (trip['endDate'] as Timestamp).toDate(),
+                onViewFullItinerary: () {
+                  context.push(
+                    '/trip-itinerary',
+                    extra: widget.tripId,
+                  );
+                },
+                onAddActivity: (day) {
+                  context.push(
+                    '/add-activity',
+                    extra: {
+                      'tripId': widget.tripId,
+                      'day': day,
+                    },
+                  );
+                },
               ),
+
               const SizedBox(height: 24),
-              TripDestinations(
-                onDestinationTap: () =>
-                    _showMessage(context, 'Destination details coming soon.'),
-                onAddDestination: () =>
-                    _showMessage(context, 'Add destination coming soon.'),
+
+              TripTravelDetails(
+                travellingWith: travellingWith,
+                tripStyle: (trip['tripType'] ?? 'Not specified').toString(),
+                travellerCount: travellerCount,
               ),
+
               const SizedBox(height: 24),
-              const TripTravelDetails(),
+
+              TripNotesCard(
+                notes: notes.isEmpty
+                    ? 'No additional notes added.'
+                    : notes,
+                lastUpdated: updatedAt is Timestamp
+                    ? 'Last updated ${DateFormat('dd MMM yyyy').format(updatedAt.toDate())}'
+                    : 'Trip created ${DateFormat('dd MMM yyyy').format(startDate)}',
+              ),
+
               const SizedBox(height: 24),
-              const TripNotesCard(),
-              const SizedBox(height: 24),
+
               TripMemories(
-                onMemoryTap: () =>
-                    _showMessage(context, 'Journal entry details coming soon.'),
-                onOpenJournal: () =>
-                    _showMessage(context, 'Travel Journal coming soon.'),
+                onMemoryTap: () {
+                  _showMessage(
+                    context,
+                    'Journal entry details coming soon.',
+                  );
+                },
+                onOpenJournal: () {
+                  _showMessage(
+                    context,
+                    'Travel Journal coming soon.',
+                  );
+                },
               ),
+
               const SizedBox(height: 20),
+
               SizedBox(
                 width: double.infinity,
                 height: 49,
                 child: ElevatedButton.icon(
-                  onPressed: () => context.push('/edit-trip'),
-                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  onPressed: () async {
+                    await context.push(
+                      '/edit-trip',
+                      extra: widget.tripId,
+                    );
+
+                    if (mounted) {
+                      setState(() {
+                        _isLoading = true;
+                      });
+                      await _loadTrip();
+                    }
+                  },
+                  icon: const Icon(
+                    Icons.edit_outlined,
+                    size: 18,
+                  ),
                   label: const Text('Edit This Trip'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF087F70),
@@ -74,6 +279,7 @@ class TripDetailsScreen extends StatelessWidget {
                   ),
                 ),
               ),
+
               const SizedBox(height: 15),
             ],
           ),
@@ -129,26 +335,30 @@ class TripHeroCard extends StatelessWidget {
   final String image;
   final String location;
   final String status;
-  final int photoCount;
-  final VoidCallback? onCameraTap;
 
   const TripHeroCard({
     super.key,
-    this.image = 'assets/images/Sigiriya.png',
-    this.location = 'Nine Arch Viaduct • Central Highlands',
-    this.status = 'Upcoming',
-    this.photoCount = 8,
-    this.onCameraTap,
+    required this.image,
+    required this.location,
+    required this.status,
   });
 
   @override
   Widget build(BuildContext context) {
+    final hasLocalImage = image.isNotEmpty && File(image).existsSync();
+
     return Container(
       height: 196,
       width: double.infinity,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(17),
-        image: DecorationImage(image: AssetImage(image), fit: BoxFit.cover),
+        image: DecorationImage(
+          image: hasLocalImage
+              ? FileImage(File(image))
+              : const AssetImage('assets/images/Sigiriya.png')
+          as ImageProvider,
+          fit: BoxFit.cover,
+        ),
       ),
       child: Stack(
         children: [
@@ -172,7 +382,10 @@ class TripHeroCard extends StatelessWidget {
             top: 13,
             left: 12,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 7,
+              ),
               decoration: BoxDecoration(
                 color: Colors.white.withValues(alpha: 0.92),
                 borderRadius: BorderRadius.circular(25),
@@ -180,7 +393,11 @@ class TripHeroCard extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.circle, size: 7, color: Color(0xFF20AFAF)),
+                  const Icon(
+                    Icons.circle,
+                    size: 7,
+                    color: Color(0xFF20AFAF),
+                  ),
                   const SizedBox(width: 6),
                   Text(
                     status,
@@ -195,39 +412,16 @@ class TripHeroCard extends StatelessWidget {
             ),
           ),
           Positioned(
-            top: 11,
-            right: 12,
-            child: Material(
-              color: Colors.white.withValues(alpha: 0.92),
-              shape: const CircleBorder(),
-              child: InkWell(
-                customBorder: const CircleBorder(),
-                onTap: onCameraTap ??
-                        () => ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Photo gallery coming soon.'),
-                      ),
-                    ),
-                child: const SizedBox(
-                  width: 35,
-                  height: 35,
-                  child: Icon(
-                    Icons.camera_alt_outlined,
-                    size: 18,
-                    color: Color(0xFF173B4A),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Positioned(
             left: 12,
             right: 12,
             bottom: 13,
             child: Row(
               children: [
-                const Icon(Icons.train_rounded,
-                    size: 13, color: Color(0xFF7AF0DC)),
+                const Icon(
+                  Icons.location_on_outlined,
+                  size: 14,
+                  color: Color(0xFF7AF0DC),
+                ),
                 const SizedBox(width: 5),
                 Expanded(
                   child: Text(
@@ -236,21 +430,9 @@ class TripHeroCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 10,
+                      fontSize: 11,
                       fontWeight: FontWeight.w500,
                     ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                const Icon(Icons.photo_library_outlined,
-                    size: 13, color: Color(0xFF7AF0DC)),
-                const SizedBox(width: 4),
-                Text(
-                  '$photoCount photos',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ],
@@ -289,8 +471,6 @@ class TripInformation extends StatelessWidget {
         Row(
           children: [
             _categoryChip(tripType, const Color(0xFF7AE8D8)),
-            const SizedBox(width: 7),
-            _categoryChip(tripCategory, const Color(0xFFE4F4FC)),
           ],
         ),
         const SizedBox(height: 8),
@@ -469,13 +649,13 @@ class ItineraryDaySelector extends StatelessWidget {
   final DateTime startDate;
   final int totalDays;
 
-  ItineraryDaySelector({
+  const ItineraryDaySelector({
     super.key,
     required this.selectedDay,
     required this.onDaySelected,
-    DateTime? startDate,
-    this.totalDays = 4,
-  }) : startDate = startDate ?? DateTime(2026, 12, 12);
+    required this.startDate,
+    required this.totalDays,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -484,18 +664,25 @@ class ItineraryDaySelector extends StatelessWidget {
         final day = index + 1;
         final date = startDate.add(Duration(days: index));
         final selected = selectedDay == day;
+
         return Expanded(
           child: Padding(
-            padding: EdgeInsets.only(right: index == totalDays - 1 ? 0 : 5),
+            padding: EdgeInsets.only(
+              right: index == totalDays - 1 ? 0 : 5,
+            ),
             child: InkWell(
               onTap: () => onDaySelected(day),
               borderRadius: BorderRadius.circular(15),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
-                padding:
-                const EdgeInsets.symmetric(vertical: 10, horizontal: 3),
+                padding: const EdgeInsets.symmetric(
+                  vertical: 10,
+                  horizontal: 3,
+                ),
                 decoration: BoxDecoration(
-                  color: selected ? const Color(0xFF087F70) : Colors.white,
+                  color: selected
+                      ? const Color(0xFF087F70)
+                      : Colors.white,
                   borderRadius: BorderRadius.circular(15),
                   boxShadow: [
                     if (!selected)
@@ -508,42 +695,25 @@ class ItineraryDaySelector extends StatelessWidget {
                 ),
                 child: Column(
                   children: [
-                    Text('DAY $day',
-                        style: TextStyle(
-                          fontSize: 9,
-                          fontWeight: FontWeight.w500,
-                          color: selected
-                              ? Colors.white70
-                              : const Color(0xFF82949D),
-                        )),
-                    const SizedBox(height: 4),
-                    Text(DateFormat('MMM dd').format(date),
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: selected
-                              ? Colors.white
-                              : const Color(0xFF173B4A),
-                        )),
-                    const SizedBox(height: 7),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 7, vertical: 4),
-                      decoration: BoxDecoration(
+                    Text(
+                      'DAY $day',
+                      style: TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.w500,
                         color: selected
-                            ? const Color(0xFF36A99A)
-                            : const Color(0xFFE4F4FC),
-                        borderRadius: BorderRadius.circular(20),
+                            ? Colors.white70
+                            : const Color(0xFF82949D),
                       ),
-                      child: Text(
-                        _itemCount(day),
-                        style: TextStyle(
-                          fontSize: 9,
-                          color: selected
-                              ? Colors.white
-                              : const Color(0xFF477D82),
-                          fontWeight: FontWeight.w500,
-                        ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      DateFormat('MMM dd').format(date),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: selected
+                            ? Colors.white
+                            : const Color(0xFF173B4A),
                       ),
                     ),
                   ],
@@ -555,77 +725,106 @@ class ItineraryDaySelector extends StatelessWidget {
       }),
     );
   }
-
-  String _itemCount(int day) {
-    const counts = {1: 3, 2: 2, 3: 2, 4: 1};
-    final count = counts[day] ?? 0;
-    return '$count ${count == 1 ? 'item' : 'items'}';
-  }
 }
 
 class ItineraryActivityItem extends StatelessWidget {
-  final String image;
   final String time;
   final String category;
   final String title;
   final String description;
   final String status;
-  final IconData statusIcon;
 
   const ItineraryActivityItem({
     super.key,
-    required this.image,
     required this.time,
     required this.category,
     required this.title,
     required this.description,
     required this.status,
-    required this.statusIcon,
   });
+
+  IconData _categoryIcon() {
+    switch (category.toLowerCase()) {
+      case 'sightseeing':
+        return Icons.landscape_outlined;
+      case 'hiking':
+      case 'adventure':
+        return Icons.hiking_rounded;
+      case 'food':
+      case 'food & dining':
+        return Icons.restaurant_outlined;
+      case 'nature':
+        return Icons.eco_outlined;
+      case 'travel':
+        return Icons.train_rounded;
+      default:
+        return Icons.place_outlined;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final done = status == 'Done';
+    final isDone = status.toLowerCase() == 'done';
+
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 9),
+      padding: const EdgeInsets.symmetric(vertical: 11),
       decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: Color(0xFFF0F3F4))),
+        border: Border(
+          bottom: BorderSide(color: Color(0xFFF0F3F4)),
+        ),
       ),
       child: Row(
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: Image.asset(image, width: 49, height: 53, fit: BoxFit.cover),
+          Container(
+            width: 43,
+            height: 43,
+            decoration: BoxDecoration(
+              color: const Color(0xFFEAF6FD),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(
+              _categoryIcon(),
+              size: 20,
+              color: const Color(0xFF168B9A),
+            ),
           ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('$time  •  $category',
-                    style: const TextStyle(
-                      fontSize: 9,
-                      color: Color(0xFF168B7F),
-                      fontWeight: FontWeight.w500,
-                    )),
+                Text(
+                  '$time  •  $category',
+                  style: const TextStyle(
+                    fontSize: 9,
+                    color: Color(0xFF168B7F),
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
                 const SizedBox(height: 4),
-                Text(title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF173B4A),
-                    )),
-                const SizedBox(height: 3),
-                Text(description,
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF173B4A),
+                  ),
+                ),
+                if (description.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    description,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 9,
                       height: 1.3,
                       color: Color(0xFF82949D),
-                    )),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -636,28 +835,30 @@ class ItineraryActivityItem extends StatelessWidget {
                 width: 27,
                 height: 27,
                 decoration: BoxDecoration(
-                  color: done
+                  color: isDone
                       ? const Color(0xFF7AE8D8)
                       : const Color(0xFFEAF6FD),
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
-                  statusIcon,
+                  isDone ? Icons.check_rounded : Icons.schedule_rounded,
                   size: 15,
-                  color: done
+                  color: isDone
                       ? const Color(0xFF087F70)
                       : const Color(0xFF168B9A),
                 ),
               ),
               const SizedBox(height: 4),
-              Text(status,
-                  style: TextStyle(
-                    fontSize: 9,
-                    color: done
-                        ? const Color(0xFF168B7F)
-                        : const Color(0xFF82949D),
-                    fontWeight: FontWeight.w500,
-                  )),
+              Text(
+                status,
+                style: TextStyle(
+                  fontSize: 9,
+                  color: isDone
+                      ? const Color(0xFF168B7F)
+                      : const Color(0xFF82949D),
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
             ],
           ),
         ],
@@ -666,119 +867,163 @@ class ItineraryActivityItem extends StatelessWidget {
   }
 }
 
+
 class TripItinerary extends StatefulWidget {
+  final String tripId;
+  final DateTime startDate;
+  final DateTime endDate;
   final VoidCallback? onViewFullItinerary;
   final ValueChanged<int>? onAddActivity;
 
-  const TripItinerary({super.key, this.onViewFullItinerary, this.onAddActivity});
+  const TripItinerary({
+    super.key,
+    required this.tripId,
+    required this.startDate,
+    required this.endDate,
+    this.onViewFullItinerary,
+    this.onAddActivity,
+  });
 
   @override
   State<TripItinerary> createState() => _TripItineraryState();
 }
 
 class _TripItineraryState extends State<TripItinerary> {
+  final ActivityService _activityService = ActivityService();
+
   int _selectedDay = 1;
+  bool _isLoading = true;
+  String? _errorMessage;
 
-  final Map<int, List<Map<String, dynamic>>> _activities = {
-    1: [
-      {
-        'time': '09:00 AM',
-        'category': 'Sightseeing',
-        'title': 'Visit Nine Arch Bridge',
-        'description': 'Watch the morning blue express pass',
-        'image': 'assets/images/Elle.png',
-        'status': 'Done',
-        'icon': Icons.check_rounded,
-      },
-      {
-        'time': '11:30 AM',
-        'category': 'Hiking · 2.5 hrs',
-        'title': "Hike Little Adam's Peak",
-        'description': 'Panoramic tea estate trail & zip-line point',
-        'image': 'assets/images/Horton_Plains.png',
-        'status': 'Next',
-        'icon': Icons.navigation_outlined,
-      },
-      {
-        'time': '01:30 PM',
-        'category': 'Food & Dining',
-        'title': 'Lunch at Café Chill, Ella',
-        'description': 'Table reserved for 2 • Main Street',
-        'image': 'assets/images/Unawattuna.png',
-        'status': 'Planned',
-        'icon': Icons.restaurant_rounded,
-      },
-    ],
-    2: [
-      {
-        'time': '08:30 AM',
-        'category': 'Sightseeing',
-        'title': 'Explore Ravana Falls',
-        'description': 'Enjoy the scenic waterfall views',
-        'image': 'assets/images/Diyaluma_Falls.png',
-        'status': 'Planned',
-        'icon': Icons.water_drop_outlined,
-      },
-      {
-        'time': '11:00 AM',
-        'category': 'Adventure',
-        'title': 'Visit Ella Rock',
-        'description': 'Discover the beautiful mountain landscape',
-        'image': 'assets/images/Elle.png',
-        'status': 'Planned',
-        'icon': Icons.hiking_rounded,
-      },
-    ],
-    3: [
-      {
-        'time': '09:00 AM',
-        'category': 'Nature',
-        'title': 'Tea Plantation Visit',
-        'description': 'Explore the local tea gardens',
-        'image': 'assets/images/Nuwareliya.png',
-        'status': 'Planned',
-        'icon': Icons.eco_outlined,
-      },
-      {
-        'time': '02:00 PM',
-        'category': 'Sightseeing',
-        'title': 'Explore the Highlands',
-        'description': 'Enjoy scenic mountain views',
-        'image': 'assets/images/Horton_Plains.png',
-        'status': 'Planned',
-        'icon': Icons.landscape_outlined,
-      },
-    ],
-    4: [
-      {
-        'time': '10:00 AM',
-        'category': 'Travel',
-        'title': 'Return Journey',
-        'description': 'Prepare for your journey back home',
-        'image': 'assets/images/Nuwaraeliya.png',
-        'status': 'Planned',
-        'icon': Icons.train_rounded,
-      },
-    ],
-  };
+  List<Map<String, dynamic>> _activities = [];
 
-  void _openFullItinerary() => context.push('/trip-itinerary');
+  int get _totalDays {
+    final start = DateTime(
+      widget.startDate.year,
+      widget.startDate.month,
+      widget.startDate.day,
+    );
+
+    final end = DateTime(
+      widget.endDate.year,
+      widget.endDate.month,
+      widget.endDate.day,
+    );
+
+    return end.difference(start).inDays + 1;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadActivities();
+  }
+
+  @override
+  void didUpdateWidget(covariant TripItinerary oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    if (oldWidget.tripId != widget.tripId) {
+      _selectedDay = 1;
+      _loadActivities();
+    }
+  }
+
+  Future<void> _loadActivities() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final result = await _activityService.getActivities(widget.tripId);
+
+      if (!mounted) return;
+
+      setState(() {
+        _activities = result;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _errorMessage = e.toString();
+        _isLoading = false;
+      });
+    }
+  }
+
+  List<Map<String, dynamic>> get _selectedDayActivities {
+    return _activities.where((activity) {
+      final day = (activity['day'] as num?)?.toInt() ?? 1;
+      return day == _selectedDay;
+    }).toList()
+      ..sort((a, b) {
+        final timeA = (a['startTime'] ?? '').toString();
+        final timeB = (b['startTime'] ?? '').toString();
+        return timeA.compareTo(timeB);
+      });
+  }
+
+  String _formatTime(dynamic value) {
+    if (value == null || value.toString().trim().isEmpty) {
+      return 'Time not set';
+    }
+
+    final time = value.toString().trim();
+
+    // Keep already formatted times as they are.
+    if (time.toUpperCase().contains('AM') ||
+        time.toUpperCase().contains('PM')) {
+      return time;
+    }
+
+    // Convert HH:mm into a readable 12-hour time.
+    final parsed = DateFormat('HH:mm').tryParse(time);
+
+    if (parsed != null) {
+      return DateFormat('hh:mm a').format(parsed);
+    }
+
+    return time;
+  }
+
+  String _formatDayDate(int day) {
+    final date = widget.startDate.add(Duration(days: day - 1));
+    return DateFormat('EEEE, dd MMM yyyy').format(date);
+  }
+
+  void _openFullItinerary() {
+    if (widget.onViewFullItinerary != null) {
+      widget.onViewFullItinerary!();
+    }
+  }
+
+  void _addActivity() {
+    if (widget.onAddActivity != null) {
+      widget.onAddActivity!(_selectedDay);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final activities = _activities[_selectedDay] ?? [];
+    final activities = _selectedDayActivities;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text('Your Itinerary',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF173B4A),
-                )),
+            const Text(
+              'Your Itinerary',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF173B4A),
+              ),
+            ),
             TextButton(
               onPressed: _openFullItinerary,
               style: TextButton.styleFrom(
@@ -788,65 +1033,169 @@ class _TripItineraryState extends State<TripItinerary> {
               ),
               child: const Row(
                 children: [
-                  Text('Full Timeline',
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: Color(0xFF168B7F),
-                        fontWeight: FontWeight.w600,
-                      )),
-                  Icon(Icons.arrow_forward_rounded,
-                      size: 13, color: Color(0xFF168B7F)),
+                  Text(
+                    'Full Timeline',
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: Color(0xFF168B7F),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Icon(
+                    Icons.arrow_forward_rounded,
+                    size: 13,
+                    color: Color(0xFF168B7F),
+                  ),
                 ],
               ),
             ),
           ],
         ),
         const SizedBox(height: 3),
-        const Text('Curated daily plans for this adventure',
-            style: TextStyle(fontSize: 10, color: Color(0xFF82949D))),
-        const SizedBox(height: 13),
-        ItineraryDaySelector(
-          selectedDay: _selectedDay,
-          onDaySelected: (day) => setState(() => _selectedDay = day),
-        ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            const Icon(Icons.circle, size: 9, color: Color(0xFF087F70)),
-            const SizedBox(width: 7),
-            Expanded(
-              child: Text('Day $_selectedDay · ${_dayDate(_selectedDay)}',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF173B4A),
-                  )),
-            ),
-            Text('${activities.length} Activities planned',
-                style: const TextStyle(
-                    fontSize: 9, color: Color(0xFF82949D))),
-          ],
-        ),
-        const SizedBox(height: 7),
-        ...activities.map(
-              (activity) => ItineraryActivityItem(
-            image: activity['image'] as String,
-            time: activity['time'] as String,
-            category: activity['category'] as String,
-            title: activity['title'] as String,
-            description: activity['description'] as String,
-            status: activity['status'] as String,
-            statusIcon: activity['icon'] as IconData,
+        const Text(
+          'Your planned activities for each day',
+          style: TextStyle(
+            fontSize: 10,
+            color: Color(0xFF82949D),
           ),
         ),
         const SizedBox(height: 13),
+
+        if (_totalDays > 0)
+          ItineraryDaySelector(
+            selectedDay: _selectedDay,
+            onDaySelected: (day) {
+              setState(() => _selectedDay = day);
+            },
+            startDate: widget.startDate,
+            totalDays: _totalDays,
+          ),
+
+        const SizedBox(height: 16),
+
+        Row(
+          children: [
+            const Icon(
+              Icons.circle,
+              size: 9,
+              color: Color(0xFF087F70),
+            ),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                'Day $_selectedDay · ${_formatDayDate(_selectedDay)}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF173B4A),
+                ),
+              ),
+            ),
+            Text(
+              '${activities.length} ${activities.length == 1 ? 'Activity' : 'Activities'}',
+              style: const TextStyle(
+                fontSize: 9,
+                color: Color(0xFF82949D),
+              ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 7),
+
+        if (_isLoading)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 25),
+            child: Center(
+              child: CircularProgressIndicator(
+                color: Color(0xFF20AFAF),
+              ),
+            ),
+          )
+        else if (_errorMessage != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 15),
+            child: Column(
+              children: [
+                Text(
+                  'Could not load activities.',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Color(0xFF82949D),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: _loadActivities,
+                  child: const Text('Try Again'),
+                ),
+              ],
+            ),
+          )
+        else if (activities.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(
+                horizontal: 15,
+                vertical: 22,
+              ),
+              child: const Column(
+                children: [
+                  Icon(
+                    Icons.event_note_outlined,
+                    size: 28,
+                    color: Color(0xFF82949D),
+                  ),
+                  SizedBox(height: 8),
+                  Text(
+                    'No activities planned for this day.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Color(0xFF82949D),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            ...activities.map((activity) {
+              final startTime = _formatTime(activity['startTime']);
+              final endTime = activity['endTime']?.toString() ?? '';
+
+              final time = endTime.trim().isEmpty
+                  ? startTime
+                  : '$startTime - ${_formatTime(endTime)}';
+
+              return ItineraryActivityItem(
+                time: time,
+                category: (activity['category'] ?? 'Activity').toString(),
+                title: (activity['name'] ?? 'Untitled Activity').toString(),
+                description:
+                (activity['description'] ?? activity['location'] ?? '')
+                    .toString(),
+                status: (activity['status'] ?? 'Planned').toString(),
+              );
+            }),
+
+        const SizedBox(height: 13),
+
         SizedBox(
           width: double.infinity,
           height: 43,
-          child: ElevatedButton.icon(
+          child: ElevatedButton(
             onPressed: _openFullItinerary,
-            icon: const SizedBox.shrink(),
-            label: const Row(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF061E27),
+              foregroundColor: Colors.white,
+              elevation: 2,
+              shape: const StadiumBorder(),
+              textStyle: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            child: const Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text('View Full Itinerary'),
@@ -854,50 +1203,34 @@ class _TripItineraryState extends State<TripItinerary> {
                 Icon(Icons.arrow_forward_rounded, size: 16),
               ],
             ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF061E27),
-              foregroundColor: Colors.white,
-              elevation: 2,
-              shape: const StadiumBorder(),
-              textStyle: const TextStyle(
-                  fontSize: 12, fontWeight: FontWeight.w600),
-            ),
           ),
         ),
+
         const SizedBox(height: 8),
+
         Center(
           child: TextButton.icon(
-            onPressed: () {
-              if (widget.onAddActivity != null) {
-                widget.onAddActivity!(_selectedDay);
-              } else {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Add Activity selected')),
-                );
-              }
-            },
-            icon: const Icon(Icons.add, size: 17, color: Color(0xFF168B7F)),
-            label: Text('Add Activity to Day $_selectedDay',
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: Color(0xFF168B7F),
-                  fontWeight: FontWeight.w500,
-                )),
+            onPressed: _addActivity,
+            icon: const Icon(
+              Icons.add,
+              size: 17,
+              color: Color(0xFF168B7F),
+            ),
+            label: Text(
+              'Add Activity to Day $_selectedDay',
+              style: const TextStyle(
+                fontSize: 11,
+                color: Color(0xFF168B7F),
+                fontWeight: FontWeight.w500,
+              ),
+            ),
           ),
         ),
       ],
     );
   }
-
-  String _dayDate(int day) {
-    final date = DateTime(2026, 12, 12).add(Duration(days: day - 1));
-    const weekdays = [
-      'Monday', 'Tuesday', 'Wednesday', 'Thursday',
-      'Friday', 'Saturday', 'Sunday',
-    ];
-    return '${weekdays[date.weekday - 1]}, ${date.day} Dec 2026';
-  }
 }
+
 
 class TripDestinations extends StatelessWidget {
   final VoidCallback? onDestinationTap;
@@ -1022,14 +1355,12 @@ class TripTravelDetails extends StatelessWidget {
   final String travellingWith;
   final String tripStyle;
   final String travellerCount;
-  final String travelCategory;
 
   const TripTravelDetails({
     super.key,
     this.travellingWith = 'Partner',
     this.tripStyle = 'Adventure',
     this.travellerCount = '2 Travelers',
-    this.travelCategory = 'Trails & Culture',
   });
 
   @override
@@ -1060,7 +1391,7 @@ class TripTravelDetails extends StatelessWidget {
                 icon: Icons.explore_outlined,
                 label: 'Trip Style',
                 value: tripStyle,
-                subtitle: travelCategory,
+                subtitle: 'Selected trip style',
               ),
             ),
           ],

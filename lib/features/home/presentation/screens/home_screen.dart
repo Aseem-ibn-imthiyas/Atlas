@@ -1,53 +1,390 @@
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+
 import '../../../../shared/widgets/animated_navigation_bar.dart';
 import '../../../../app/theme/app_colors.dart';
-import 'package:go_router/go_router.dart';
+import '../../../../app/theme/theme_provider.dart';
+import '../../../../core/services/saved_places_service.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
   @override
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends ConsumerState<HomeScreen> {
+  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final FirebaseAuth _auth = FirebaseAuth.instance;
+  final SavedPlacesService _savedPlacesService = SavedPlacesService();
+
+  late final Stream<List<Map<String, dynamic>>> _tripsStream;
+  late final Stream<List<Map<String, dynamic>>> _destinationsStream;
+  late final Stream<List<Map<String, dynamic>>> _savedPlacesStream;
+  late final Stream<List<Map<String, dynamic>>> _journalStream;
+
+  @override
+  void initState() {
+    super.initState();
+
+    final user = _auth.currentUser;
+
+    _destinationsStream = _firestore
+        .collection('destinations')
+        .snapshots()
+        .map((snapshot) {
+      return snapshot.docs.map((doc) {
+        return {
+          'id': doc.id,
+          ...doc.data(),
+        };
+      }).toList();
+    });
+
+    if (user != null) {
+      _tripsStream = _firestore
+          .collection('trips')
+          .where('userId', isEqualTo: user.uid)
+          .snapshots()
+          .map((snapshot) {
+        return snapshot.docs.map((doc) {
+          return {
+            'id': doc.id,
+            ...doc.data(),
+          };
+        }).toList();
+      });
+
+      _savedPlacesStream =
+          _savedPlacesService.getSavedDestinations();
+
+      _journalStream = _firestore
+          .collection('journal_entries')
+          .where('userId', isEqualTo: user.uid)
+          .snapshots()
+          .map((snapshot) {
+        return snapshot.docs.map((doc) {
+          return {
+            'id': doc.id,
+            ...doc.data(),
+          };
+        }).toList();
+      });
+    } else {
+      _tripsStream = Stream.value([]);
+      _savedPlacesStream = Stream.value([]);
+      _journalStream = Stream.value([]);
+    }
+  }
+
+  DateTime? _toDate(dynamic value) {
+    if (value == null) return null;
+
+    if (value is Timestamp) {
+      return value.toDate();
+    }
+
+    if (value is DateTime) {
+      return value;
+    }
+
+    if (value is String) {
+      return DateTime.tryParse(value);
+    }
+
+    return null;
+  }
+
+  String _formatDate(dynamic value) {
+    final date = _toDate(value);
+
+    if (date == null) return 'Date not set';
+
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+
+    return '${date.day} ${months[date.month - 1]} ${date.year}';
+  }
+
+  String _formatShortDate(dynamic value) {
+    final date = _toDate(value);
+
+    if (date == null) return 'Upcoming adventure';
+
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+
+    return '${date.day} ${months[date.month - 1]}';
+  }
+
+  List<Map<String, dynamic>> _sortByDate(
+      List<Map<String, dynamic>> items,
+      String field,
+      ) {
+    final results = List<Map<String, dynamic>>.from(items);
+
+    results.sort((a, b) {
+      final dateA = _toDate(a[field]);
+      final dateB = _toDate(b[field]);
+
+      return (dateA ?? DateTime(2000))
+          .compareTo(dateB ?? DateTime(2000));
+    });
+
+    return results;
+  }
+
+  Map<String, dynamic>? _getNextTrip(
+      List<Map<String, dynamic>> trips,
+      ) {
+    final now = DateTime.now();
+
+    final upcoming = trips.where((trip) {
+      final startDate = _toDate(trip['startDate']);
+      final endDate = _toDate(trip['endDate']);
+
+      return startDate != null &&
+          !startDate.isBefore(DateTime(now.year, now.month, now.day)) &&
+          (endDate == null || !endDate.isBefore(now));
+    }).toList();
+
+    if (upcoming.isEmpty) return null;
+
+    return _sortByDate(upcoming, 'startDate').first;
+  }
+
+  String _userName() {
+    final displayName = _auth.currentUser?.displayName;
+
+    if (displayName != null && displayName.trim().isNotEmpty) {
+      return displayName.trim().split(' ').first;
+    }
+
+    final email = _auth.currentUser?.email;
+
+    if (email != null && email.contains('@')) {
+      return email.split('@').first;
+    }
+
+    return 'Traveller';
+  }
+
+  String _imageUrl(dynamic value) {
+    if (value is String && value.startsWith('http')) {
+      return value;
+    }
+
+    return '';
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF7FCFC),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(35, 32, 35, 24),
-          child: const Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              HomeHeader(),
-              SizedBox(height: 24),
-              NextAdventureCard(),
-              SizedBox(height: 24),
-              QuickActions(),
-              SizedBox(height: 24),
-              DestinationSection(),
-              SizedBox(height: 24),
-              SavedPlacesSection(),
-              SizedBox(height: 24),
-              TravelOverview(),
-              SizedBox(height: 24),
-              TravelMemories(),
-              SizedBox(height: 20),
-            ],
-          ),
-        ),
-      ),
-      bottomNavigationBar: const AnimatedNavigationBar(
-        selectedIndex: 0,
-      ),
+    final isDarkMode = ref.watch(themeProvider);
+
+    return StreamBuilder<List<Map<String, dynamic>>>(
+      stream: _tripsStream,
+      builder: (context, tripSnapshot) {
+        return StreamBuilder<List<Map<String, dynamic>>>(
+          stream: _destinationsStream,
+          builder: (context, destinationSnapshot) {
+            return StreamBuilder<List<Map<String, dynamic>>>(
+              stream: _savedPlacesStream,
+              builder: (context, savedSnapshot) {
+                return StreamBuilder<List<Map<String, dynamic>>>(
+                  stream: _journalStream,
+                  builder: (context, journalSnapshot) {
+                    final trips = tripSnapshot.data ?? [];
+                    final destinations = destinationSnapshot.data ?? [];
+                    final savedPlaces = savedSnapshot.data ?? [];
+                    final journalEntries = journalSnapshot.data ?? [];
+
+                    final nextTrip = _getNextTrip(trips);
+
+                    final isLoading =
+                        tripSnapshot.connectionState ==
+                            ConnectionState.waiting ||
+                            destinationSnapshot.connectionState ==
+                                ConnectionState.waiting ||
+                            savedSnapshot.connectionState ==
+                                ConnectionState.waiting ||
+                            journalSnapshot.connectionState ==
+                                ConnectionState.waiting;
+
+                    return AnnotatedRegion<SystemUiOverlayStyle>(
+                      value: SystemUiOverlayStyle(
+                        statusBarColor: isDarkMode
+                            ? const Color(0xFF101C22)
+                            : const Color(0xFFF7FCFC),
+                        statusBarIconBrightness:
+                        isDarkMode ? Brightness.light : Brightness.dark,
+                        statusBarBrightness:
+                        isDarkMode ? Brightness.dark : Brightness.light,
+                      ),
+                      child: Theme(
+                        data: Theme.of(context).copyWith(
+                          brightness: isDarkMode
+                              ? Brightness.dark
+                              : Brightness.light,
+                          scaffoldBackgroundColor: isDarkMode
+                              ? const Color(0xFF101C22)
+                              : const Color(0xFFF7FCFC),
+                        ),
+                        child: Scaffold(
+                          backgroundColor: isDarkMode
+                              ? const Color(0xFF101C22)
+                              : const Color(0xFFF7FCFC),
+                          body: SafeArea(
+                            child: isLoading
+                                ? const Center(
+                              child: CircularProgressIndicator(),
+                            )
+                                : SingleChildScrollView(
+                              padding: const EdgeInsets.fromLTRB(
+                                35, 32, 35, 24,
+                              ),
+                              child: Column(
+                                crossAxisAlignment:
+                                CrossAxisAlignment.start,
+                                children: [
+                                  HomeHeader(
+                                    userName: _userName(),
+                                  ),
+                                  const SizedBox(height: 24),
+
+                                  NextAdventureCard(
+                                    trip: nextTrip,
+                                    destinations: destinations,
+                                    formatDate: _formatDate,
+                                    imageUrl: _imageUrl,
+                                  ),
+                                  const SizedBox(height: 24),
+
+                                  DestinationSection(
+                                    destinations: destinations,
+                                    savedPlaces: savedPlaces,
+                                    imageUrl: _imageUrl,
+                                    onToggleSaved: _toggleSaved,
+                                  ),
+                                  const SizedBox(height: 24),
+
+                                  SavedPlacesSection(
+                                    places: savedPlaces,
+                                    imageUrl: _imageUrl,
+                                  ),
+                                  const SizedBox(height: 24),
+
+                                  TravelOverview(
+                                    totalTrips: trips.length,
+                                    upcomingTrips: trips.where((trip) {
+                                      final date =
+                                      _toDate(trip['startDate']);
+
+                                      if (date == null) return false;
+
+                                      final now = DateTime.now();
+
+                                      return !date.isBefore(
+                                        DateTime(
+                                          now.year,
+                                          now.month,
+                                          now.day,
+                                        ),
+                                      );
+                                    }).length,
+                                    savedCount: savedPlaces.length,
+                                    journalCount: journalEntries.length,
+                                  ),
+                                  const SizedBox(height: 24),
+
+                                  TravelMemories(
+                                    entries: journalEntries,
+                                    imageUrl: _imageUrl,
+                                    formatDate: _formatShortDate,
+                                  ),
+                                  const SizedBox(height: 20),
+                                ],
+                              ),
+                            ),
+                          ),
+                          bottomNavigationBar:
+                          const AnimatedNavigationBar(
+                            selectedIndex: 0,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
+            );
+          },
+        );
+      },
     );
+  }
+
+  Future<void> _toggleSaved(
+      Map<String, dynamic> destination,
+      bool isSaved,
+      ) async {
+    final id = destination['id']?.toString();
+
+    if (id == null || id.isEmpty) return;
+
+    try {
+      if (isSaved) {
+        await _savedPlacesService.removeDestination(id);
+      } else {
+        await _savedPlacesService.saveDestination(id);
+      }
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isSaved
+                ? 'Removed from saved places.'
+                : 'Added to saved places.',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to update saved places.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 }
 
+// --------------------------------------------------
 // HOME HEADER
-
-// HOME HEADER
+// --------------------------------------------------
 
 class HomeHeader extends StatelessWidget {
-  const HomeHeader({super.key});
+  final String userName;
+
+  const HomeHeader({
+    super.key,
+    required this.userName,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -59,7 +396,7 @@ class HomeHeader extends StatelessWidget {
             Text(
               'ATLAS.',
               style: TextStyle(
-                color: AppColors.darkNavy,
+                color: context.homePrimaryText,
                 fontSize: 25,
                 fontWeight: FontWeight.bold,
                 letterSpacing: 1.5,
@@ -72,21 +409,25 @@ class HomeHeader extends StatelessWidget {
                 vertical: 5,
               ),
               decoration: BoxDecoration(
-                color: const Color(0xFFE8F8EF),
+                color: context.isHomeDark
+                    ? const Color(0xFF254239)
+                    : const Color(0xFFE8F8EF),
                 borderRadius: BorderRadius.circular(20),
               ),
-              child: const Row(
+              child: Row(
                 children: [
-                  Icon(
+                  const Icon(
                     Icons.circle,
                     color: Color(0xFF41AE7E),
                     size: 8,
                   ),
-                  SizedBox(width: 5),
+                  const SizedBox(width: 5),
                   Text(
                     'Online',
                     style: TextStyle(
-                      color: Color(0xFF287B52),
+                      color: context.isHomeDark
+                          ? const Color(0xFF91D9AF)
+                          : const Color(0xFF287B52),
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
                     ),
@@ -99,9 +440,9 @@ class HomeHeader extends StatelessWidget {
               width: 38,
               height: 38,
               decoration: BoxDecoration(
-                color: AppColors.surface,
+                color: context.homeCard,
                 shape: BoxShape.circle,
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: context.homeBorder),
               ),
               child: IconButton(
                 padding: EdgeInsets.zero,
@@ -110,7 +451,7 @@ class HomeHeader extends StatelessWidget {
                 },
                 icon: Icon(
                   Icons.notifications_none_rounded,
-                  color: AppColors.darkNavy,
+                  color: context.homePrimaryText,
                   size: 21,
                 ),
               ),
@@ -119,9 +460,9 @@ class HomeHeader extends StatelessWidget {
         ),
         const SizedBox(height: 22),
         Text(
-          'Hello, Traveller! 👋',
+          'Hello, $userName! 👋',
           style: TextStyle(
-            color: AppColors.darkNavy,
+            color: context.homePrimaryText,
             fontSize: 23,
             fontWeight: FontWeight.bold,
           ),
@@ -130,7 +471,7 @@ class HomeHeader extends StatelessWidget {
         Text(
           'Ready for your next adventure?',
           style: TextStyle(
-            color: AppColors.textSecondary,
+            color: context.homeSecondaryText,
             fontSize: 13,
           ),
         ),
@@ -139,119 +480,183 @@ class HomeHeader extends StatelessWidget {
   }
 }
 
+// --------------------------------------------------
 // NEXT ADVENTURE CARD
+// --------------------------------------------------
 
 class NextAdventureCard extends StatelessWidget {
-  const NextAdventureCard({super.key});
+  final Map<String, dynamic>? trip;
+  final List<Map<String, dynamic>> destinations;
+  final String Function(dynamic) formatDate;
+  final String Function(dynamic) imageUrl;
+
+  const NextAdventureCard({
+    super.key,
+    required this.trip,
+    required this.destinations,
+    required this.formatDate,
+    required this.imageUrl,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final hasTrip = trip != null;
+
+    final destinationName =
+        trip?['destination']?.toString() ?? 'Your next destination';
+
+    final tripName =
+        trip?['tripName']?.toString() ?? destinationName;
+
+    final matchingDestinations = destinations.where((item) {
+      return (item['name']?.toString().toLowerCase() ?? '') ==
+          destinationName.toLowerCase();
+    }).toList();
+
+    final destination = matchingDestinations.isEmpty
+        ? null
+        : matchingDestinations.first;
+
+    final coverImage = imageUrl(trip?['coverImage']).isNotEmpty
+        ? imageUrl(trip?['coverImage'])
+        : imageUrl(destination?['imageUrl']);
+
     return Container(
       height: 190,
       width: double.infinity,
       decoration: BoxDecoration(
+        color: const Color(0xFF173B4A),
         borderRadius: BorderRadius.circular(20),
-        image: const DecorationImage(
-          image: AssetImage('assets/images/Nuwareliya.png'),
-          fit: BoxFit.cover,
-        ),
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.transparent,
-                      Colors.black.withValues(alpha: 0.75),
-                    ],
-                  ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: coverImage.isNotEmpty
+                ? Image.network(
+              coverImage,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => const SizedBox(),
+            )
+                : const SizedBox(),
+          ),
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withValues(alpha: 0.12),
+                    Colors.black.withValues(alpha: 0.78),
+                  ],
                 ),
               ),
             ),
-            Positioned(
-              left: 16,
-              right: 16,
-              bottom: 15,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: const Text(
-                      'UPCOMING TRIP',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 9,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 0.7,
-                      ),
-                    ),
+          ),
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: 15,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
                   ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Nuwara Eliya, Sri Lanka',
-                    style: TextStyle(
+                  decoration: BoxDecoration(
+                    color: AppColors.primary,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    hasTrip ? 'UPCOMING TRIP' : 'YOUR NEXT ADVENTURE',
+                    style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 19,
+                      fontSize: 9,
                       fontWeight: FontWeight.bold,
+                      letterSpacing: 0.7,
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  const Row(
-                    children: [
-                      Icon(
-                        Icons.calendar_today_outlined,
-                        color: Colors.white,
-                        size: 12,
-                      ),
-                      SizedBox(width: 6),
-                      Text(
-                        'Your next adventure awaits',
-                        style: TextStyle(
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  hasTrip ? tripName : 'Ready to explore?',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 19,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.calendar_today_outlined,
+                      color: Colors.white,
+                      size: 12,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        hasTrip
+                            ? '$destinationName • ${formatDate(trip?['startDate'])}'
+                            : 'Create a trip and start planning',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
                           color: Colors.white,
                           fontSize: 11,
                         ),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _tripButton(
-                          context,
-                          label: 'View Trip',
-                          message: 'Trip details coming soon.',
-                        ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _tripButton(
+                        context,
+                        label: hasTrip ? 'View Trip' : 'Explore',
+                        onPressed: () {
+                          if (hasTrip) {
+                            context.push(
+                              '/trip-details',
+                              extra: trip!['id'],
+                            );
+                          } else {
+                            context.push('/explore');
+                          }
+                        },
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _tripButton(
-                          context,
-                          label: 'Itinerary',
-                          message: 'Trip itinerary coming soon.',
-                        ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _tripButton(
+                        context,
+                        label: hasTrip ? 'Itinerary' : 'My Trips',
+                        onPressed: () {
+                          if (hasTrip) {
+                            context.push(
+                              '/trip-itinerary',
+                              extra: trip!['id'],
+                            );
+                          } else {
+                            context.push('/trips');
+                          }
+                        },
                       ),
-                    ],
-                  ),
-                ],
-              ),
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -259,19 +664,12 @@ class NextAdventureCard extends StatelessWidget {
   Widget _tripButton(
       BuildContext context, {
         required String label,
-        required String message,
+        required VoidCallback onPressed,
       }) {
     return SizedBox(
       height: 34,
       child: ElevatedButton(
-        onPressed: () {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(message),
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        },
+        onPressed: onPressed,
         style: ElevatedButton.styleFrom(
           backgroundColor: Colors.white,
           foregroundColor: AppColors.darkNavy,
@@ -293,161 +691,47 @@ class NextAdventureCard extends StatelessWidget {
   }
 }
 
-// QUICK ACTIONS
-
-class QuickActions extends StatelessWidget {
-  const QuickActions({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Quick Actions',
-          style: TextStyle(
-            color: AppColors.darkNavy,
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 13),
-        GridView.count(
-          crossAxisCount: 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
-          childAspectRatio: 2.5,
-          children: [
-            _actionCard(
-              context,
-              icon: Icons.add_location_alt_outlined,
-              title: 'Plan a Trip',
-            ),
-            _actionCard(
-              context,
-              icon: Icons.explore_outlined,
-              title: 'Explore Places',
-            ),
-            _actionCard(
-              context,
-              icon: Icons.bookmark_border_rounded,
-              title: 'Saved Places',
-            ),
-            _actionCard(
-              context,
-              icon: Icons.menu_book_outlined,
-              title: 'Travel Journal',
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _actionCard(
-      BuildContext context, {
-        required IconData icon,
-        required String title,
-      }) {
-    return Material(
-      color: AppColors.surface,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: () {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('$title screen coming soon.'),
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        },
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                icon,
-                color: AppColors.secondary,
-                size: 23,
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    color: AppColors.darkNavy,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
+// --------------------------------------------------
 // DESTINATION SECTION
+// --------------------------------------------------
 
 class DestinationSection extends StatelessWidget {
-  const DestinationSection({super.key});
+  final List<Map<String, dynamic>> destinations;
+  final List<Map<String, dynamic>> savedPlaces;
+  final String Function(dynamic) imageUrl;
+  final Future<void> Function(Map<String, dynamic>, bool) onToggleSaved;
 
-  static const List<Map<String, String>> destinations = [
-    {
-      'name': 'Ella, Sri Lanka',
-      'image': 'assets/images/Elle.png',
-      'category': 'NATURE',
-      'description': 'Cloud forests & tea ridges',
-      'rating': '4.9',
-    },
-    {
-      'name': 'Unawatuna, Sri Lanka',
-      'image': 'assets/images/Unawattuna.png',
-      'category': 'BEACH',
-      'description': 'Golden sands & coastal beauty',
-      'rating': '4.8',
-    },
-    {
-      'name': 'Temple of the Tooth',
-      'image': 'assets/images/Dalada_Maligawa.png',
-      'category': 'CULTURE',
-      'description': 'Sacred heritage & traditions',
-      'rating': '4.9',
-    },
-    {
-      'name': 'Sigiriya, Sri Lanka',
-      'image': 'assets/images/Sigiriya.png',
-      'category': 'HERITAGE',
-      'description': 'Ancient wonders & history',
-      'rating': '4.9',
-    },
-    {
-      'name': 'Galle Fort, Sri Lanka',
-      'image': 'assets/images/Galle_Fort.png',
-      'category': 'HISTORY',
-      'description': 'Colonial charm & ocean views',
-      'rating': '4.8',
-    },
-    {
-      'name': 'Horton Plains, Sri Lanka',
-      'image': 'assets/images/Horton_Plains.png',
-      'category': 'NATURE',
-      'description': 'Misty mountains & green trails',
-      'rating': '4.9',
-    },
-  ];
+  const DestinationSection({
+    super.key,
+    required this.destinations,
+    required this.savedPlaces,
+    required this.imageUrl,
+    required this.onToggleSaved,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final items = List<Map<String, dynamic>>.from(destinations);
+
+    items.sort((a, b) {
+      final featuredA = a['isFeatured'] == true ? 1 : 0;
+      final featuredB = b['isFeatured'] == true ? 1 : 0;
+
+      if (featuredA != featuredB) {
+        return featuredB.compareTo(featuredA);
+      }
+
+      final popularA = a['isPopular'] == true ? 1 : 0;
+      final popularB = b['isPopular'] == true ? 1 : 0;
+
+      return popularB.compareTo(popularA);
+    });
+
+    final savedIds = savedPlaces
+        .map((place) => place['id']?.toString())
+        .whereType<String>()
+        .toSet();
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -457,21 +741,14 @@ class DestinationSection extends StatelessWidget {
               child: Text(
                 'Explore Destinations',
                 style: TextStyle(
-                  color: AppColors.darkNavy,
+                  color: context.homePrimaryText,
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
                 ),
               ),
             ),
             TextButton(
-              onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Explore screen coming soon.'),
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              },
+              onPressed: () => context.push('/explore'),
               child: Text(
                 'See All',
                 style: TextStyle(
@@ -484,49 +761,78 @@ class DestinationSection extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 8),
-        SizedBox(
-          height: 292,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.only(bottom: 10),
-            itemCount: destinations.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 14),
-            itemBuilder: (context, index) {
-              return _destinationCard(
-                context,
-                destinations[index],
-              );
-            },
+        if (items.isEmpty)
+          SizedBox(
+            height: 120,
+            child: Center(
+              child: Text(
+                'No destinations available yet.',
+                style: TextStyle(
+                  color: context.homeSecondaryText,
+                ),
+              ),
+            ),
+          )
+        else
+          SizedBox(
+            height: 292,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(bottom: 10),
+              itemCount: items.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 14),
+              itemBuilder: (context, index) {
+                final destination = items[index];
+                final id = destination['id']?.toString() ?? '';
+                final isSaved = savedIds.contains(id);
+
+                return _destinationCard(
+                  context,
+                  destination,
+                  isSaved,
+                );
+              },
+            ),
           ),
-        ),
       ],
     );
   }
 
   Widget _destinationCard(
       BuildContext context,
-      Map<String, String> destination,
+      Map<String, dynamic> destination,
+      bool isSaved,
       ) {
+    final id = destination['id']?.toString() ?? '';
+    final name = destination['name']?.toString() ?? 'Destination';
+    final category =
+        destination['category']?.toString() ?? 'DESTINATION';
+    final location = destination['location']?.toString() ?? '';
+    final rating = (destination['rating'] ?? 0).toString();
+    final description =
+        destination['description']?.toString() ??
+            'Discover this beautiful destination.';
+
     return GestureDetector(
       onTap: () {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '${destination['name']} details coming soon.',
-            ),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        if (id.isNotEmpty) {
+          context.push('/destination-details/$id');
+        }
       },
       child: Container(
         width: 300,
         height: 280,
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: context.homeCard,
           borderRadius: BorderRadius.circular(24),
+          border: context.isHomeDark
+              ? Border.all(color: context.homeBorder)
+              : null,
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.06),
+              color: Colors.black.withValues(
+                alpha: context.isHomeDark ? 0.14 : 0.06,
+              ),
               blurRadius: 8,
               offset: const Offset(0, 3),
             ),
@@ -542,9 +848,19 @@ class DestinationSection extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Image.asset(
-                    destination['image']!,
+                  Image.network(
+                    imageUrl(destination['imageUrl']),
                     fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => Container(
+                      color: context.homeImagePlaceholder,
+                      child: Icon(
+                        Icons.landscape_outlined,
+                        size: 40,
+                        color: context.isHomeDark
+                            ? const Color(0xFF38C6C7)
+                            : const Color(0xFF087F70),
+                      ),
+                    ),
                   ),
                   Positioned(
                     top: 14,
@@ -560,7 +876,7 @@ class DestinationSection extends StatelessWidget {
                         borderRadius: BorderRadius.circular(30),
                       ),
                       child: Text(
-                        destination['category']!,
+                        category.toUpperCase(),
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 11,
@@ -573,7 +889,12 @@ class DestinationSection extends StatelessWidget {
                   Positioned(
                     top: 14,
                     right: 14,
-                    child: _FavouriteButton(),
+                    child: _FavouriteButton(
+                      initialValue: isSaved,
+                      onTap: () {
+                        onToggleSaved(destination, isSaved);
+                      },
+                    ),
                   ),
                 ],
               ),
@@ -588,11 +909,11 @@ class DestinationSection extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            destination['name']!,
+                            name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: AppColors.darkNavy,
+                              color: context.homePrimaryText,
                               fontSize: 18,
                               fontWeight: FontWeight.w500,
                             ),
@@ -606,7 +927,7 @@ class DestinationSection extends StatelessWidget {
                         ),
                         const SizedBox(width: 2),
                         Text(
-                          destination['rating']!,
+                          rating,
                           style: const TextStyle(
                             color: Color(0xFF00796B),
                             fontSize: 14,
@@ -617,11 +938,11 @@ class DestinationSection extends StatelessWidget {
                     ),
                     const SizedBox(height: 7),
                     Text(
-                      destination['description']!,
+                      location.isNotEmpty ? location : description,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: Colors.grey.shade700,
+                        color: context.homeSecondaryText,
                         fontSize: 14,
                       ),
                     ),
@@ -636,28 +957,19 @@ class DestinationSection extends StatelessWidget {
   }
 }
 
+// --------------------------------------------------
 // SAVED PLACES SECTION
+// --------------------------------------------------
 
 class SavedPlacesSection extends StatelessWidget {
-  const SavedPlacesSection({super.key});
+  final List<Map<String, dynamic>> places;
+  final String Function(dynamic) imageUrl;
 
-  static const List<Map<String, String>> savedPlaces = [
-    {
-      'name': 'Sigiriya',
-      'location': 'Dambulla, Sri Lanka',
-      'image': 'assets/images/Sigiriya.png',
-    },
-    {
-      'name': 'Galle Fort',
-      'location': 'Galle, Sri Lanka',
-      'image': 'assets/images/Galle_Fort.png',
-    },
-    {
-      'name': 'Horton Plains',
-      'location': 'Nuwara Eliya, Sri Lanka',
-      'image': 'assets/images/Horton_Plains.png',
-    },
-  ];
+  const SavedPlacesSection({
+    super.key,
+    required this.places,
+    required this.imageUrl,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -670,21 +982,14 @@ class SavedPlacesSection extends StatelessWidget {
               child: Text(
                 'Your Saved Places',
                 style: TextStyle(
-                  color: AppColors.darkNavy,
+                  color: context.homePrimaryText,
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
                 ),
               ),
             ),
             TextButton(
-              onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Saved Places screen coming soon.'),
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              },
+              onPressed: () => context.push('/saved-places'),
               child: Text(
                 'See All',
                 style: TextStyle(
@@ -697,99 +1002,191 @@ class SavedPlacesSection extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 10),
-        SizedBox(
-          height: 265,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.only(bottom: 8),
-            itemCount: savedPlaces.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 14),
-            itemBuilder: (context, index) {
-              return _savedPlaceCard(savedPlaces[index]);
-            },
+        if (places.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(22),
+            decoration: BoxDecoration(
+              color: context.homeCard,
+              borderRadius: BorderRadius.circular(18),
+              border: context.isHomeDark
+                  ? Border.all(color: context.homeBorder)
+                  : null,
+            ),
+            child: Column(
+              children: [
+                Icon(
+                  Icons.bookmark_border_rounded,
+                  color: AppColors.secondary,
+                  size: 30,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'No saved places yet',
+                  style: TextStyle(
+                    color: context.homePrimaryText,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Save destinations to find them here.',
+                  style: TextStyle(
+                    color: context.homeSecondaryText,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          SizedBox(
+            height: 265,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(bottom: 8),
+              itemCount: places.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 14),
+              itemBuilder: (context, index) {
+                final place = places[index];
+
+                return _savedPlaceCard(context, place);
+              },
+            ),
           ),
-        ),
       ],
     );
   }
 
-  Widget _savedPlaceCard(Map<String, String> place) {
-    return Container(
-      width: 270,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.06),
-            blurRadius: 8,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            height: 145,
-            width: double.infinity,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(22),
+  Widget _savedPlaceCard(
+      BuildContext context,
+      Map<String, dynamic> place,
+      ) {
+    final id = place['id']?.toString() ?? '';
+    final name = place['name']?.toString() ?? 'Destination';
+    final location = place['location']?.toString() ?? '';
+
+    return GestureDetector(
+      onTap: () {
+        if (id.isNotEmpty) {
+          context.push('/destination-details/$id');
+        }
+      },
+      child: Container(
+        width: 270,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: context.homeCard,
+          borderRadius: BorderRadius.circular(24),
+          border: context.isHomeDark
+              ? Border.all(color: context.homeBorder)
+              : null,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(
+                alpha: context.isHomeDark ? 0.14 : 0.06,
+              ),
+              blurRadius: 8,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              height: 145,
+              width: double.infinity,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Image.asset(
-                    place['image']!,
-                    fit: BoxFit.cover,
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(22),
+                    child: Image.network(
+                      imageUrl(place['imageUrl']),
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => Container(
+                        color: context.homeImagePlaceholder,
+                        child: Icon(
+                          Icons.landscape_outlined,
+                          color: context.isHomeDark
+                              ? const Color(0xFF38C6C7)
+                              : const Color(0xFF087F70),
+                          size: 35,
+                        ),
+                      ),
+                    ),
                   ),
                   Positioned(
                     top: 10,
                     right: 10,
-                    child: _FavouriteButton(initialValue: true),
+                    child: _FavouriteButton(
+                      initialValue: true,
+                      onTap: () async {
+                        try {
+                          await SavedPlacesService()
+                              .removeDestination(id);
+                        } catch (_) {
+                          if (!context.mounted) return;
+
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Unable to remove saved place.',
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                    ),
                   ),
                 ],
               ),
             ),
-          ),
-          const SizedBox(height: 13),
-          Text(
-            place['name']!,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: AppColors.darkNavy,
-              fontSize: 20,
-              fontWeight: FontWeight.w600,
+            const SizedBox(height: 13),
+            Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: context.homePrimaryText,
+                fontSize: 20,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-          ),
-          const SizedBox(height: 5),
-          Text(
-            place['location']!,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: Colors.grey.shade700,
-              fontSize: 16,
+            const SizedBox(height: 5),
+            Text(
+              location,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: context.homeSecondaryText,
+                fontSize: 16,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
+// --------------------------------------------------
 // FAVOURITE BUTTON
+// --------------------------------------------------
 
 class _FavouriteButton extends StatefulWidget {
   final bool initialValue;
+  final VoidCallback? onTap;
 
   const _FavouriteButton({
     this.initialValue = false,
+    this.onTap,
   });
 
   @override
-  State<_FavouriteButton> createState() => _FavouriteButtonState();
+  State<_FavouriteButton> createState() =>
+      _FavouriteButtonState();
 }
 
 class _FavouriteButtonState extends State<_FavouriteButton> {
@@ -802,16 +1199,29 @@ class _FavouriteButtonState extends State<_FavouriteButton> {
   }
 
   @override
+  void didUpdateWidget(covariant _FavouriteButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    if (oldWidget.initialValue != widget.initialValue) {
+      isFavourite = widget.initialValue;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.white.withValues(alpha: 0.95),
+      color: context.homeCard.withValues(alpha: 0.95),
       shape: const CircleBorder(),
       child: InkWell(
         customBorder: const CircleBorder(),
         onTap: () {
-          setState(() {
-            isFavourite = !isFavourite;
-          });
+          if (widget.onTap != null) {
+            widget.onTap!();
+          } else {
+            setState(() {
+              isFavourite = !isFavourite;
+            });
+          }
         },
         child: SizedBox(
           width: 42,
@@ -822,7 +1232,7 @@ class _FavouriteButtonState extends State<_FavouriteButton> {
                 : Icons.favorite_border_rounded,
             color: isFavourite
                 ? Colors.red
-                : const Color(0xFF173B4A),
+                : context.homePrimaryText,
             size: 23,
           ),
         ),
@@ -831,47 +1241,60 @@ class _FavouriteButtonState extends State<_FavouriteButton> {
   }
 }
 
+// --------------------------------------------------
 // TRAVEL OVERVIEW
+// --------------------------------------------------
 
 class TravelOverview extends StatelessWidget {
-  const TravelOverview({super.key});
+  final int totalTrips;
+  final int upcomingTrips;
+  final int savedCount;
+  final int journalCount;
 
-  static const List<Map<String, dynamic>> statistics = [
-    {
-      'title': 'Total Trips',
-      'value': '05',
-      'icon': Icons.luggage_outlined,
-      'color': Color(0xFF20AFAF),
-    },
-    {
-      'title': 'Upcoming',
-      'value': '02',
-      'icon': Icons.calendar_month_outlined,
-      'color': Color(0xFF41AE7E),
-    },
-    {
-      'title': 'Places Saved',
-      'value': '12',
-      'icon': Icons.bookmark_border_rounded,
-      'color': Color(0xFFE5A642),
-    },
-    {
-      'title': 'Journal Entries',
-      'value': '08',
-      'icon': Icons.menu_book_outlined,
-      'color': Color(0xFF8B79C6),
-    },
-  ];
+  const TravelOverview({
+    super.key,
+    required this.totalTrips,
+    required this.upcomingTrips,
+    required this.savedCount,
+    required this.journalCount,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final statistics = [
+      {
+        'title': 'Total Trips',
+        'value': totalTrips.toString().padLeft(2, '0'),
+        'icon': Icons.luggage_outlined,
+        'color': const Color(0xFF20AFAF),
+      },
+      {
+        'title': 'Upcoming',
+        'value': upcomingTrips.toString().padLeft(2, '0'),
+        'icon': Icons.calendar_month_outlined,
+        'color': const Color(0xFF41AE7E),
+      },
+      {
+        'title': 'Places Saved',
+        'value': savedCount.toString().padLeft(2, '0'),
+        'icon': Icons.bookmark_border_rounded,
+        'color': const Color(0xFFE5A642),
+      },
+      {
+        'title': 'Journal Entries',
+        'value': journalCount.toString().padLeft(2, '0'),
+        'icon': Icons.menu_book_outlined,
+        'color': const Color(0xFF8B79C6),
+      },
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           'Your Travel Overview',
           style: TextStyle(
-            color: AppColors.darkNavy,
+            color: context.homePrimaryText,
             fontSize: 18,
             fontWeight: FontWeight.bold,
           ),
@@ -895,9 +1318,9 @@ class TravelOverview extends StatelessWidget {
             return Container(
               padding: const EdgeInsets.all(13),
               decoration: BoxDecoration(
-                color: AppColors.surface,
+                color: context.homeCard,
                 borderRadius: BorderRadius.circular(15),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: context.homeBorder),
               ),
               child: Row(
                 children: [
@@ -923,7 +1346,7 @@ class TravelOverview extends StatelessWidget {
                         Text(
                           stat['value'] as String,
                           style: TextStyle(
-                            color: AppColors.darkNavy,
+                            color: context.homePrimaryText,
                             fontSize: 20,
                             fontWeight: FontWeight.bold,
                           ),
@@ -934,7 +1357,7 @@ class TravelOverview extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: AppColors.textSecondary,
+                            color: context.homeSecondaryText,
                             fontSize: 10,
                           ),
                         ),
@@ -951,13 +1374,35 @@ class TravelOverview extends StatelessWidget {
   }
 }
 
+// --------------------------------------------------
 // TRAVEL MEMORIES
+// --------------------------------------------------
 
 class TravelMemories extends StatelessWidget {
-  const TravelMemories({super.key});
+  final List<Map<String, dynamic>> entries;
+  final String Function(dynamic) imageUrl;
+  final String Function(dynamic) formatDate;
+
+  const TravelMemories({
+    super.key,
+    required this.entries,
+    required this.imageUrl,
+    required this.formatDate,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final sortedEntries = List<Map<String, dynamic>>.from(entries);
+
+    sortedEntries.sort((a, b) {
+      final dateA = _dateValue(a['createdAt'] ?? a['date']);
+      final dateB = _dateValue(b['createdAt'] ?? b['date']);
+
+      return dateB.compareTo(dateA);
+    });
+
+    final latest = sortedEntries.isEmpty ? null : sortedEntries.first;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -967,21 +1412,14 @@ class TravelMemories extends StatelessWidget {
               child: Text(
                 'Travel Memories',
                 style: TextStyle(
-                  color: AppColors.darkNavy,
+                  color: context.homePrimaryText,
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
                 ),
               ),
             ),
             TextButton(
-              onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Travel Journal screen coming soon.'),
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              },
+              onPressed: () => context.push('/journal'),
               child: Text(
                 'See All',
                 style: TextStyle(
@@ -994,95 +1432,235 @@ class TravelMemories extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 10),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(11),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Image.asset(
-                  'assets/images/Journal_Entry.png',
-                  width: 95,
-                  height: 100,
-                  fit: BoxFit.cover,
+        if (latest == null)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: context.homeCard,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: context.homeBorder),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.menu_book_outlined,
+                  color: AppColors.secondary,
+                  size: 28,
                 ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'No travel memories yet',
+                        style: TextStyle(
+                          color: context.homePrimaryText,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Create a journal entry to capture your journey.',
+                        style: TextStyle(
+                          color: context.homeSecondaryText,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          GestureDetector(
+            onTap: () {
+              final journalId = latest['id']?.toString();
+
+              if (journalId != null && journalId.isNotEmpty) {
+                context.push('/journal-entry-details/$journalId');
+              }
+            },
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(11),
+              decoration: BoxDecoration(
+                color: context.homeCard,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: context.homeBorder),
               ),
-              const SizedBox(width: 13),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'My Travel Experience',
-                      style: TextStyle(
-                        color: AppColors.darkNavy,
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                      ),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: _memoryImage(
+                      context,
+                      latest['coverImage']?.toString() ?? '',
                     ),
-                    const SizedBox(height: 6),
-                    Row(
+                  ),
+                  const SizedBox(width: 13),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(
-                          Icons.location_on_outlined,
-                          color: AppColors.secondary,
-                          size: 14,
-                        ),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            'Sri Lanka',
-                            style: TextStyle(
-                              color: AppColors.textSecondary,
-                              fontSize: 11,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Capturing beautiful moments and unforgettable memories from my journey.',
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: AppColors.textSecondary,
-                        fontSize: 11,
-                        height: 1.4,
-                      ),
-                    ),
-                    const SizedBox(height: 7),
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.calendar_today_outlined,
-                          color: AppColors.secondary,
-                          size: 12,
-                        ),
-                        const SizedBox(width: 5),
                         Text(
-                          'Recent Memory',
+                          latest['title']?.toString() ??
+                              'My Travel Experience',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: AppColors.secondary,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
+                            color: context.homePrimaryText,
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
                           ),
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.location_on_outlined,
+                              color: AppColors.secondary,
+                              size: 14,
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                latest['location']?.toString() ??
+                                    'Location not specified',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: context.homeSecondaryText,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          latest['story']?.toString() ??
+                              latest['description']?.toString() ??
+                              'A memory from your journey.',
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: context.homeSecondaryText,
+                            fontSize: 11,
+                            height: 1.4,
+                          ),
+                        ),
+                        const SizedBox(height: 7),
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.calendar_today_outlined,
+                              color: AppColors.secondary,
+                              size: 12,
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              formatDate(
+                                latest['date'] ?? latest['createdAt'],
+                              ),
+                              style: TextStyle(
+                                color: AppColors.secondary,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
-        ),
       ],
     );
   }
+
+  static int _dateValue(dynamic value) {
+    DateTime? date;
+
+    if (value is Timestamp) {
+      date = value.toDate();
+    } else if (value is DateTime) {
+      date = value;
+    } else if (value is String) {
+      date = DateTime.tryParse(value);
+    }
+
+    return date?.millisecondsSinceEpoch ?? 0;
+  }
+
+  Widget _memoryImage(BuildContext context, String path) {
+    if (path.isEmpty) {
+      return _memoryPlaceholder(context);
+    }
+
+    final file = File(path);
+
+    if (!file.existsSync()) {
+      return _memoryPlaceholder(context);
+    }
+
+    return Image.file(
+      file,
+      width: 95,
+      height: 115,
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) => _memoryPlaceholder(context),
+    );
+  }
+
+  Widget _memoryPlaceholder(BuildContext context) {
+    return Container(
+      width: 95,
+      height: 115,
+      color: context.homeImagePlaceholder,
+      child: Icon(
+        Icons.photo_outlined,
+        color: AppColors.secondary,
+        size: 30,
+      ),
+    );
+  }
+}
+
+// --------------------------------------------------
+// HOME DARK MODE COLOURS
+// --------------------------------------------------
+
+extension HomeThemeColors on BuildContext {
+  bool get isHomeDark =>
+      Theme.of(this).brightness == Brightness.dark;
+
+  Color get homeBackground => isHomeDark
+      ? const Color(0xFF101C22)
+      : const Color(0xFFF7FCFC);
+
+  Color get homeCard => isHomeDark
+      ? const Color(0xFF1B2A32)
+      : Colors.white;
+
+  Color get homePrimaryText => isHomeDark
+      ? const Color(0xFFF1F5F6)
+      : const Color(0xFF173B4A);
+
+  Color get homeSecondaryText => isHomeDark
+      ? const Color(0xFFB0BEC5)
+      : const Color(0xFF71858A);
+
+  Color get homeBorder => isHomeDark
+      ? const Color(0xFF344750)
+      : const Color(0xFFE3EEEE);
+
+  Color get homeImagePlaceholder => isHomeDark
+      ? const Color(0xFF263A43)
+      : const Color(0xFFEAF6FD);
 }

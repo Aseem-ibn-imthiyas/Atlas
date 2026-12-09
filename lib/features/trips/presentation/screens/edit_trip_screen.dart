@@ -3,48 +3,117 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:atlas/features/trips/presentation/screens/create_trip_screen.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:atlas/core/services/trip_service.dart';
+import 'dart:io';
+
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 
 // -----------------------------------------------------------------------------
 // EDIT TRIP SCREEN
 // -----------------------------------------------------------------------------
 
 class EditTripScreen extends StatefulWidget {
-  const EditTripScreen({super.key});
+  final String tripId;
+
+  const EditTripScreen({
+    super.key,
+    required this.tripId,
+  });
 
   @override
   State<EditTripScreen> createState() => _EditTripScreenState();
 }
 
 class _EditTripScreenState extends State<EditTripScreen> {
+  final TripService _tripService = TripService();
+
   final TextEditingController _tripNameController =
-  TextEditingController(text: 'Ella Adventure');
+  TextEditingController();
 
   final TextEditingController _descriptionController =
-  TextEditingController(
-    text:
-    'A relaxing trip to explore the beautiful hill country of Sri Lanka, misty tea trails, and scenic waterfalls.',
-  );
+  TextEditingController();
 
   final TextEditingController _notesController =
-  TextEditingController(
-    text:
-    'Remember to bring comfortable shoes, rain jacket, and camera.',
-  );
+  TextEditingController();
 
-  final String _selectedDestination = 'Ella';
+  final TextEditingController _destinationNameController =
+  TextEditingController();
+
+  final TextEditingController _destinationLocationController =
+  TextEditingController();
+
+  final ImagePicker _imagePicker = ImagePicker();
 
   String _selectedTripType = 'Adventure';
   String _selectedTraveller = 'Partner';
 
   String _coverImagePath = 'assets/images/Elle.png';
 
+  DateTime? _startDate;
+  DateTime? _endDate;
+
   bool _isSaving = false;
+  bool _isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTrip();
+  }
+
+  Future<void> _loadTrip() async {
+    try {
+      final trip = await _tripService.getTrip(widget.tripId);
+
+      if (trip == null) {
+        throw Exception('Trip not found.');
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        _tripNameController.text = trip['tripName'] ?? '';
+        _descriptionController.text = trip['description'] ?? '';
+        _notesController.text = trip['notes'] ?? '';
+
+        _selectedTripType = trip['tripType'] ?? 'Adventure';
+        _selectedTraveller = trip['travellingWith'] ?? 'Partner';
+
+        _startDate = (trip['startDate'] as Timestamp).toDate();
+        _endDate = (trip['endDate'] as Timestamp).toDate();
+
+        final imagePath = trip['coverImage']?.toString() ?? '';
+        _destinationNameController.text = trip['destination'] ?? '';
+
+        _destinationLocationController.text =
+            trip['destinationDistrict'] ?? '';
+
+        _coverImagePath = imagePath.isNotEmpty
+            ? imagePath
+            : 'assets/images/Elle.png';
+
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _isLoading = false;
+      });
+
+      _showMessage('Unable to load trip: $e');
+    }
+  }
 
   @override
   void dispose() {
     _tripNameController.dispose();
     _descriptionController.dispose();
     _notesController.dispose();
+    _destinationNameController.dispose();
+    _destinationLocationController.dispose();
     super.dispose();
   }
 
@@ -57,21 +126,42 @@ class _EditTripScreenState extends State<EditTripScreen> {
     );
   }
 
-  void _changeCoverImage() {
-    _showMessage('Image selection coming soon.');
+  Future<void> _changeCoverImage() async {
+    try {
+      final XFile? image = await _imagePicker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+      );
+
+      if (image == null) return;
+
+      final directory = await getApplicationDocumentsDirectory();
+
+      final savedImage = await File(image.path).copy(
+        '${directory.path}/trip_cover_${DateTime.now().millisecondsSinceEpoch}.jpg',
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _coverImagePath = savedImage.path;
+      });
+    } catch (e) {
+      _showMessage('Unable to select image: $e');
+    }
   }
 
   void _deleteCoverImage() {
     setState(() {
-      _coverImagePath = 'assets/images/Elle.png';
+      _coverImagePath = '';
     });
 
-    _showMessage('Cover image reset.');
+    _showMessage('Cover image removed.');
   }
 
-  void _changeDestination() {
+  /*void _changeDestination() {
     _showMessage('Destination selection coming soon.');
-  }
+  }*/
 
   void _discardChanges() {
     context.pop();
@@ -83,23 +173,61 @@ class _EditTripScreenState extends State<EditTripScreen> {
       return;
     }
 
+    if (_destinationNameController.text.trim().isEmpty ||
+        _destinationLocationController.text.trim().isEmpty) {
+      _showMessage('Please enter the destination and location.');
+      return;
+    }
+
+    if (_startDate == null || _endDate == null) {
+      _showMessage('Please select your travel dates.');
+      return;
+    }
+
+    if (_endDate!.isBefore(_startDate!)) {
+      _showMessage('End date cannot be before start date.');
+      return;
+    }
+
     if (_isSaving) return;
 
     setState(() {
       _isSaving = true;
     });
 
-    await Future.delayed(const Duration(milliseconds: 500));
+    try {
+      await _tripService.updateTrip(
+        tripId: widget.tripId,
+        updates: {
+          'tripName': _tripNameController.text.trim(),
+          'destination': _destinationNameController.text.trim(),
+          'destinationDistrict':
+          _destinationLocationController.text.trim(),
+          'startDate': Timestamp.fromDate(_startDate!),
+          'endDate': Timestamp.fromDate(_endDate!),
+          'description': _descriptionController.text.trim(),
+          'tripType': _selectedTripType,
+          'travellingWith': _selectedTraveller,
+          'notes': _notesController.text.trim(),
+          'coverImage': _coverImagePath,
+        },
+      );
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    setState(() {
-      _isSaving = false;
-    });
+      _showMessage('Trip updated successfully!');
+      context.pop(true);
+    } catch (e) {
+      if (!mounted) return;
 
-    _showMessage(
-      'Changes saved: $_selectedTripType trip with $_selectedTraveller.',
-    );
+      _showMessage('Unable to update trip: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+        });
+      }
+    }
   }
 
   Widget _buildDescriptionField() {
@@ -183,7 +311,12 @@ class _EditTripScreenState extends State<EditTripScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFF7FCFC),
       body: SafeArea(
-        child: SingleChildScrollView(
+        child: _isLoading
+            ? const Center(
+          child: CircularProgressIndicator(
+            color: Color(0xFF20AFAF),
+          ),
+        ): SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(35, 32, 35, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -244,16 +377,24 @@ class _EditTripScreenState extends State<EditTripScreen> {
               const SizedBox(height: 29),
 
               // Destination
-              SelectedDestinationCard(
-                destination: _selectedDestination,
-                onChange: _changeDestination,
-                onChooseDifferent: _changeDestination,
+              DestinationFields(
+                nameController: _destinationNameController,
+                locationController: _destinationLocationController,
               ),
 
               const SizedBox(height: 29),
 
               // Travel Dates
-              const TravelDatePicker(),
+              TravelDatePicker(
+                initialStartDate: _startDate,
+                initialEndDate: _endDate,
+                onStartDateChanged: (date) {
+                  _startDate = date;
+                },
+                onEndDateChanged: (date) {
+                  _endDate = date;
+                },
+              ),
 
               const SizedBox(height: 29),
 
@@ -264,6 +405,7 @@ class _EditTripScreenState extends State<EditTripScreen> {
 
               // Trip Type
               TripTypeSelector(
+                initialValue: _selectedTripType,
                 onChanged: (value) {
                   setState(() {
                     _selectedTripType = value;
@@ -275,6 +417,7 @@ class _EditTripScreenState extends State<EditTripScreen> {
 
               // Travelling With
               TravellingWithSelector(
+                initialValue: _selectedTraveller,
                 onChanged: (value) {
                   setState(() {
                     _selectedTraveller = value;
@@ -329,7 +472,11 @@ class EditTripCoverPhoto extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(18),
         image: DecorationImage(
-          image: AssetImage(imagePath),
+          image: imagePath.isNotEmpty &&
+              File(imagePath).existsSync()
+              ? FileImage(File(imagePath))
+              : const AssetImage('assets/images/Elle.png')
+          as ImageProvider,
           fit: BoxFit.cover,
         ),
       ),

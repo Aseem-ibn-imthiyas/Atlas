@@ -2,9 +2,16 @@
 import 'package:flutter/material.dart';
 import 'package:atlas/app/theme/app_colors.dart';
 import 'package:go_router/go_router.dart';
+import 'package:atlas/core/services/destination_service.dart';
+import 'package:atlas/core/services/saved_places_service.dart';
 
 class DestinationDetailsScreen extends StatefulWidget {
-  const DestinationDetailsScreen({super.key});
+  final String destinationId;
+
+  const DestinationDetailsScreen({
+    super.key,
+    required this.destinationId,
+  });
 
   @override
   State<DestinationDetailsScreen> createState() =>
@@ -20,52 +27,123 @@ class _DestinationDetailsScreenState
   static const Color _background = Color(0xFFEAF6FB);
   static const Color _cardColor = Color(0xFFE8F4FB);
 
-  final String _description =
-      "Sigiriya is one of Sri Lanka's most iconic historical landmarks. Built in the 5th century by King Kashyapa, this ancient monolithic rock fortress features remarkable frescoes, landscaped water gardens, and impressive architectural remains.";
+  final DestinationService _destinationService = DestinationService();
+
+
+
+  final SavedPlacesService _savedPlacesService = SavedPlacesService();
+
+  late Future<Map<String, dynamic>?> _destinationFuture;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _destinationFuture = _destinationService.getDestinationById(
+      widget.destinationId,
+    );
+
+    _loadSavedStatus();
+  }
+
+  Future<void> _loadSavedStatus() async {
+    try {
+      final isSaved = await _savedPlacesService.isDestinationSaved(
+        widget.destinationId,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _isSaved = isSaved;
+      });
+    } catch (error) {
+      debugPrint('Failed to load saved status: $error');
+    }
+  }
+
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: _background,
-      body: SafeArea(
-        top: false,
-        bottom: false,
-        child: CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(
-              child: Stack(
-                children: [
-                  _buildHero(),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 265),
-                    child: _buildContent(),
+    return FutureBuilder<Map<String, dynamic>?>(
+      future: _destinationFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            backgroundColor: _background,
+            body: Center(
+              child: CircularProgressIndicator(),
+            ),
+          );
+        }
+
+        if (snapshot.hasError) {
+          return Scaffold(
+            backgroundColor: _background,
+            body: Center(
+              child: Text('Failed to load destination: ${snapshot.error}'),
+            ),
+          );
+        }
+
+        if (!snapshot.hasData || snapshot.data == null) {
+          return const Scaffold(
+            backgroundColor: _background,
+            body: Center(
+              child: Text('Destination not found.'),
+            ),
+          );
+        }
+
+        final destination = snapshot.data!;
+
+        return Scaffold(
+          backgroundColor: _background,
+          body: SafeArea(
+            top: false,
+            bottom: false,
+            child: CustomScrollView(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Stack(
+                    children: [
+                      _buildHero(destination),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 265),
+                        child: _buildContent(destination),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-            SliverToBoxAdapter(
-              child: _buildBottomBar(),
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
+
 
   // --------------------------------------------------
   // HERO IMAGE
   // --------------------------------------------------
 
-  Widget _buildHero() {
+  Widget _buildHero(Map<String, dynamic> destination) {
     return SizedBox(
       height: 290,
       width: double.infinity,
       child: Stack(
         fit: StackFit.expand,
         children: [
-          Image.asset(
-            'assets/images/Sigiriya.png',
+          Image.network(
+            destination['imageUrl'] ?? '',
             fit: BoxFit.cover,
+            errorBuilder: (context, error, stackTrace) {
+              return Container(
+                color: _cardColor,
+                child: const Icon(Icons.image_not_supported_outlined),
+              );
+            },
           ),
 
           DecoratedBox(
@@ -156,44 +234,54 @@ class _DestinationDetailsScreenState
   // MAIN CONTENT
   // --------------------------------------------------
 
-  Widget _buildContent() {
+  Widget _buildContent(Map<String, dynamic> destination) {
     return Container(
       width: double.infinity,
+      clipBehavior: Clip.antiAlias,
       decoration: const BoxDecoration(
         color: Color(0xFFF4FAFD),
         borderRadius: BorderRadius.vertical(
           top: Radius.circular(28),
+          bottom: Radius.circular(28),
         ),
       ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(35, 32, 35, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildDestinationInfo(),
-            const SizedBox(height: 8),
-            _buildVisitInformation(),
-            const SizedBox(height: 22),
-            _buildAbout(),
-            const SizedBox(height: 23),
-            _buildGallery(),
-            const SizedBox(height: 24),
-            _buildThingsToSee(),
-            const SizedBox(height: 23),
-            _buildThingsToDo(),
-            const SizedBox(height: 22),
-            _buildBestSeason(),
-            const SizedBox(height: 23),
-            _buildPlanYourVisit(),
-            const SizedBox(height: 23),
-            _buildLocationMap(),
-            const SizedBox(height: 23),
-            _buildNearbyPlaces(),
-            const SizedBox(height: 23),
-            _buildTravelTips(),
-            const SizedBox(height: 12),
-          ],
-        ),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(35, 32, 35, 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildDestinationInfo(destination),
+                const SizedBox(height: 8),
+                _buildVisitInformation(destination),
+                const SizedBox(height: 22),
+                _buildAbout(destination),
+                const SizedBox(height: 23),
+                _buildGallery(destination),
+                const SizedBox(height: 24),
+                _buildThingsToSee(destination),
+                const SizedBox(height: 23),
+                _buildThingsToDo(destination),
+                const SizedBox(height: 22),
+                _buildBestSeason(destination),
+                const SizedBox(height: 23),
+                _buildPlanYourVisit(destination),
+                const SizedBox(height: 23),
+                _buildLocationMap(destination),
+                const SizedBox(height: 23),
+                _buildNearbyPlaces(destination),
+                const SizedBox(height: 23),
+                _buildTravelTips(destination),
+                const SizedBox(height: 12),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: _buildBottomBar(),
+          ),
+        ],
       ),
     );
   }
@@ -202,7 +290,7 @@ class _DestinationDetailsScreenState
   // DESTINATION INFORMATION
   // --------------------------------------------------
 
-  Widget _buildDestinationInfo() {
+  Widget _buildDestinationInfo(Map<String, dynamic> destination) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -211,20 +299,15 @@ class _DestinationDetailsScreenState
           runSpacing: 7,
           children: [
             _badge(
-              'Historical Landmark',
+              destination['category'] ?? 'Destination',
               const Color(0xFFCBF7EF),
               const Color(0xFF168F83),
-            ),
-            _badge(
-              '◎ UNESCO World Heritage',
-              const Color(0xFFD7EEFA),
-              const Color(0xFF397A9D),
             ),
           ],
         ),
         const SizedBox(height: 10),
         Text(
-          'Sigiriya',
+          destination['name'] ?? 'Unknown Destination',
           style: TextStyle(
             color: AppColors.darkNavy,
             fontSize: 25,
@@ -241,7 +324,7 @@ class _DestinationDetailsScreenState
             ),
             const SizedBox(width: 3),
             Text(
-              '4.9',
+              (destination['rating'] ?? 0.0).toString(),
               style: TextStyle(
                 color: AppColors.darkNavy,
                 fontSize: 12,
@@ -261,7 +344,7 @@ class _DestinationDetailsScreenState
             const SizedBox(width: 7),
             Expanded(
               child: Text(
-                'Central Province, Sri Lanka',
+                destination['location'] ?? '',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -310,7 +393,10 @@ class _DestinationDetailsScreenState
   // VISIT INFORMATION
   // --------------------------------------------------
 
-  Widget _buildVisitInformation() {
+  Widget _buildVisitInformation(Map<String, dynamic> destination) {
+    final visitInfo =
+        destination['visitInfo'] as Map<String, dynamic>? ?? {};
+
     return GridView.count(
       padding: EdgeInsets.zero,
       crossAxisCount: 2,
@@ -319,43 +405,44 @@ class _DestinationDetailsScreenState
       crossAxisSpacing: 10,
       mainAxisSpacing: 10,
       childAspectRatio: 3.1,
-      children: const [
+      children: [
         _InfoCard(
           icon: Icons.access_time_rounded,
           label: 'VISIT TIME',
-          value: '3–4 hours',
+          value: visitInfo['visitTime'] ?? 'Not available',
         ),
         _InfoCard(
           icon: Icons.explore_outlined,
           label: 'EXPERIENCE',
-          value: 'Sightseeing',
+          value: visitInfo['experience'] ?? 'Not available',
         ),
         _InfoCard(
           icon: Icons.directions_walk_rounded,
           label: 'DIFFICULTY',
-          value: 'Moderate',
+          value: visitInfo['difficulty'] ?? 'Not available',
         ),
         _InfoCard(
           icon: Icons.wb_sunny_outlined,
           label: 'BEST FOR',
-          value: 'Day Trips',
+          value: visitInfo['bestFor'] ?? 'Not available',
         ),
       ],
     );
   }
 
+
   // --------------------------------------------------
   // ABOUT THIS PLACE
   // --------------------------------------------------
 
-  Widget _buildAbout() {
+  Widget _buildAbout(Map<String, dynamic> destination) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _sectionTitle('About This Place'),
         const SizedBox(height: 7),
         Text(
-          _description,
+          destination['description'] ?? 'No description available.',
           maxLines: _isExpanded ? null : 3,
           overflow: _isExpanded
               ? TextOverflow.visible
@@ -390,33 +477,47 @@ class _DestinationDetailsScreenState
   // PHOTO GALLERY
   // --------------------------------------------------
 
-  Widget _buildGallery() {
-    final photos = [
-      'assets/images/Sigiriya.png',
-      'assets/images/Dalada_Maligawa.png',
-      'assets/images/Elle.png',
-      'assets/images/Galle_Fort.png',
-    ];
+
+  Widget _buildGallery(Map<String, dynamic> destination) {
+    final photos = (destination['gallery'] as List<dynamic>? ?? [])
+        .cast<Map<String, dynamic>>();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _sectionHeader('Photos', 'View All (8)'),
+        _sectionHeader('Photos', 'View All (${photos.length})'),
         const SizedBox(height: 10),
         SizedBox(
           height: 115,
-          child: ListView.separated(
+          child: photos.isEmpty
+              ? const Center(
+            child: Text('No photos available'),
+          )
+              : ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: photos.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 9),
+            separatorBuilder: (_, _) =>
+            const SizedBox(width: 9),
             itemBuilder: (context, index) {
+              final photo = photos[index];
+
               return ClipRRect(
                 borderRadius: BorderRadius.circular(13),
-                child: Image.asset(
-                  photos[index],
+                child: Image.network(
+                  photo['imageUrl'] ?? '',
                   width: 135,
                   height: 115,
                   fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) {
+                    return Container(
+                      width: 135,
+                      height: 115,
+                      color: _cardColor,
+                      child: const Icon(
+                        Icons.image_not_supported_outlined,
+                      ),
+                    );
+                  },
                 ),
               );
             },
@@ -426,31 +527,14 @@ class _DestinationDetailsScreenState
     );
   }
 
+
   // --------------------------------------------------
   // THINGS TO SEE
   // --------------------------------------------------
 
-  Widget _buildThingsToSee() {
-    final places = [
-      {
-        'title': 'Lion Rock Citadel',
-        'subtitle': 'Climb through the giant lion paws to the summit',
-        'time': '2.5 hrs',
-        'image': 'assets/images/Sigiriya.png',
-      },
-      {
-        'title': 'Royal Water Gardens',
-        'subtitle': 'Intricate 5th-century hydraulic gardens',
-        'time': '45 mins',
-        'image': 'assets/images/Elle.png',
-      },
-      {
-        'title': 'Sigiriya Frescoes',
-        'subtitle': 'Ancient tempera wall paintings',
-        'time': '30 mins',
-        'image': 'assets/images/Dalada_Maligawa.png',
-      },
-    ];
+  Widget _buildThingsToSee(Map<String, dynamic> destination) {
+    final places = (destination['thingsToSee'] as List<dynamic>? ?? [])
+        .cast<Map<String, dynamic>>();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -477,11 +561,19 @@ class _DestinationDetailsScreenState
               children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(9),
-                  child: Image.asset(
-                    place['image']!,
+                  child: Image.network(
+                    place['imageUrl'] ?? '',
                     width: 48,
                     height: 49,
                     fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) {
+                      return Container(
+                        width: 48,
+                        height: 49,
+                        color: Colors.white,
+                        child: const Icon(Icons.image_not_supported_outlined),
+                      );
+                    },
                   ),
                 ),
                 const SizedBox(width: 9),
@@ -490,7 +582,7 @@ class _DestinationDetailsScreenState
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        place['title']!,
+                        place['title'] ?? '',
                         style: TextStyle(
                           color: AppColors.darkNavy,
                           fontSize: 10,
@@ -499,7 +591,7 @@ class _DestinationDetailsScreenState
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        place['subtitle']!,
+                        place['subtitle'] ?? '',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -517,7 +609,7 @@ class _DestinationDetailsScreenState
                           ),
                           const SizedBox(width: 3),
                           Text(
-                            place['time']!,
+                            place['time'] ?? '',
                             style: TextStyle(
                               color: AppColors.secondary,
                               fontSize: 9,
@@ -542,33 +634,35 @@ class _DestinationDetailsScreenState
     );
   }
 
+
   // --------------------------------------------------
   // THINGS TO DO
   // --------------------------------------------------
 
-  Widget _buildThingsToDo() {
-    final activities = [
-      {
-        'icon': Icons.camera_alt_outlined,
-        'title': 'Photography',
-        'subtitle': 'Golden hour panoramas',
-      },
-      {
-        'icon': Icons.hiking_rounded,
-        'title': 'Hiking & Climbing',
-        'subtitle': '1,200 summit stairs',
-      },
-      {
-        'icon': Icons.account_balance_outlined,
-        'title': 'Cultural Discovery',
-        'subtitle': 'Ancient historic ruins',
-      },
-      {
-        'icon': Icons.park_outlined,
-        'title': 'Wildlife Watching',
-        'subtitle': 'Forest birds & monkeys',
-      },
-    ];
+
+  Widget _buildThingsToDo(Map<String, dynamic> destination) {
+    final activities = (destination['thingsToDo'] as List<dynamic>? ?? [])
+        .cast<Map<String, dynamic>>();
+
+    final iconMap = <String, IconData>{
+      'camera': Icons.camera_alt_outlined,
+      'hiking': Icons.hiking_rounded,
+      'account_balance': Icons.account_balance_outlined,
+      'park': Icons.park_outlined,
+      'directions_walk': Icons.directions_walk_rounded,
+      'history': Icons.history_rounded,
+      'self_improvement': Icons.self_improvement_rounded,
+      'train': Icons.train_rounded,
+      'landscape': Icons.landscape_outlined,
+      'binoculars': Icons.visibility_outlined,
+      'directions_car': Icons.directions_car_outlined,
+      'shopping_bag': Icons.shopping_bag_outlined,
+      'restaurant': Icons.restaurant_outlined,
+      'beach_access': Icons.beach_access_rounded,
+      'pool': Icons.pool_rounded,
+      'directions_boat': Icons.directions_boat_rounded,
+      'local_cafe': Icons.local_cafe_outlined,
+    };
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -588,8 +682,7 @@ class _DestinationDetailsScreenState
           primary: false,
           physics: const NeverScrollableScrollPhysics(),
           itemCount: activities.length,
-          gridDelegate:
-          const SliverGridDelegateWithFixedCrossAxisCount(
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: 2,
             crossAxisSpacing: 10,
             mainAxisSpacing: 10,
@@ -597,6 +690,7 @@ class _DestinationDetailsScreenState
           ),
           itemBuilder: (context, index) {
             final activity = activities[index];
+            final iconName = activity['icon'] as String? ?? '';
 
             return Container(
               padding: const EdgeInsets.all(11),
@@ -615,14 +709,14 @@ class _DestinationDetailsScreenState
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
-                      activity['icon'] as IconData,
+                      iconMap[iconName] ?? Icons.explore_outlined,
                       color: AppColors.secondary,
                       size: 15,
                     ),
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    activity['title'] as String,
+                    activity['title'] ?? '',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -633,7 +727,7 @@ class _DestinationDetailsScreenState
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    activity['subtitle'] as String,
+                    activity['subtitle'] ?? '',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -650,11 +744,16 @@ class _DestinationDetailsScreenState
     );
   }
 
+
   // --------------------------------------------------
   // BEST SEASON
   // --------------------------------------------------
 
-  Widget _buildBestSeason() {
+
+  Widget _buildBestSeason(Map<String, dynamic> destination) {
+    final bestSeason =
+        destination['bestSeason'] as Map<String, dynamic>? ?? {};
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(13),
@@ -676,7 +775,7 @@ class _DestinationDetailsScreenState
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Best Season: January – April',
+                  bestSeason['title'] ?? 'Best Season',
                   style: TextStyle(
                     color: AppColors.darkNavy,
                     fontSize: 11,
@@ -685,7 +784,7 @@ class _DestinationDetailsScreenState
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Dry weather with clear skies and optimal climbing conditions. Climb early morning at 7:00 AM to beat the tropical heat and enjoy gentle light over the gardens.',
+                  bestSeason['description'] ?? 'Information unavailable.',
                   style: TextStyle(
                     color: AppColors.textSecondary,
                     fontSize: 10,
@@ -700,11 +799,16 @@ class _DestinationDetailsScreenState
     );
   }
 
+
   // --------------------------------------------------
   // PLAN YOUR VISIT
   // --------------------------------------------------
 
-  Widget _buildPlanYourVisit() {
+
+  Widget _buildPlanYourVisit(Map<String, dynamic> destination) {
+    final plan =
+        destination['planYourVisit'] as Map<String, dynamic>? ?? {};
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -721,22 +825,22 @@ class _DestinationDetailsScreenState
               _planItem(
                 Icons.location_on_outlined,
                 'LOCATION',
-                'Sigiriya, Dambulla 21112, Sri Lanka',
+                plan['location'] ?? 'Not available',
               ),
               _planItem(
                 Icons.directions_car_outlined,
                 'GETTING THERE',
-                'Approximately 30 mins drive from Dambulla and 2.5 hours from Kandy.',
+                plan['gettingThere'] ?? 'Not available',
               ),
               _planItem(
                 Icons.confirmation_number_outlined,
                 'ENTRY FEE',
-                'Check current admission prices with the official visitor information.',
+                plan['entryFee'] ?? 'Not available',
               ),
               _planItem(
                 Icons.access_time_rounded,
                 'OPENING HOURS',
-                'Check current opening hours before planning your visit.',
+                plan['openingHours'] ?? 'Not available',
                 isLast: true,
               ),
             ],
@@ -753,6 +857,7 @@ class _DestinationDetailsScreenState
       ],
     );
   }
+
 
   Widget _planItem(
       IconData icon,
@@ -805,11 +910,14 @@ class _DestinationDetailsScreenState
   // LOCATION MAP
   // --------------------------------------------------
 
-  Widget _buildLocationMap() {
+  Widget _buildLocationMap(Map<String, dynamic> destination) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _sectionHeader('Location', 'Matale District'),
+        _sectionHeader(
+          'Location',
+          destination['mapArea'] ?? destination['location'] ?? '',
+        ),
         const SizedBox(height: 10),
         Container(
           height: 165,
@@ -901,27 +1009,10 @@ class _DestinationDetailsScreenState
   // NEARBY PLACES
   // --------------------------------------------------
 
-  Widget _buildNearbyPlaces() {
-    final places = [
-      {
-        'name': 'Pidurangala Rock',
-        'subtitle': 'Nature & Sunrise Hiking',
-        'image': 'assets/images/Sigiriya.png',
-        'distance': '3.5 km away',
-      },
-      {
-        'name': 'Dambulla Cave Temple',
-        'subtitle': 'Sacred Heritage Sanctuary',
-        'image': 'assets/images/Dalada_Maligawa.png',
-        'distance': '17 km away',
-      },
-      {
-        'name': 'Minneriya Park',
-        'subtitle': 'Wildlife Experience',
-        'image': 'assets/images/Yala_National_Park.png',
-        'distance': '25 km away',
-      },
-    ];
+
+  Widget _buildNearbyPlaces(Map<String, dynamic> destination) {
+    final places = (destination['nearbyPlaces'] as List<dynamic>? ?? [])
+        .cast<Map<String, dynamic>>();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -930,7 +1021,11 @@ class _DestinationDetailsScreenState
         const SizedBox(height: 10),
         SizedBox(
           height: 145,
-          child: ListView.separated(
+          child: places.isEmpty
+              ? const Center(
+            child: Text('No nearby places available'),
+          )
+              : ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: places.length,
             separatorBuilder: (_, _) => const SizedBox(width: 10),
@@ -950,9 +1045,17 @@ class _DestinationDetailsScreenState
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
-                              Image.asset(
-                                place['image']!,
+                              Image.network(
+                                place['imageUrl'] ?? '',
                                 fit: BoxFit.cover,
+                                errorBuilder: (context, error, stackTrace) {
+                                  return Container(
+                                    color: Colors.white,
+                                    child: const Icon(
+                                      Icons.image_not_supported_outlined,
+                                    ),
+                                  );
+                                },
                               ),
                               Positioned(
                                 top: 7,
@@ -969,7 +1072,7 @@ class _DestinationDetailsScreenState
                                     borderRadius: BorderRadius.circular(15),
                                   ),
                                   child: Text(
-                                    place['distance']!,
+                                    place['distance'] ?? 'Nearby',
                                     style: const TextStyle(
                                       color: Colors.white,
                                       fontSize: 8,
@@ -986,7 +1089,7 @@ class _DestinationDetailsScreenState
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                place['name']!,
+                                place['name'] ?? '',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -997,7 +1100,7 @@ class _DestinationDetailsScreenState
                               ),
                               const SizedBox(height: 3),
                               Text(
-                                place['subtitle']!,
+                                place['subtitle'] ?? '',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -1020,16 +1123,15 @@ class _DestinationDetailsScreenState
     );
   }
 
+
   // --------------------------------------------------
   // TRAVEL TIPS
   // --------------------------------------------------
 
-  Widget _buildTravelTips() {
-    final tips = [
-      'Carry at least 1.5L of drinking water and wear sturdy hiking footwear for the 1,200 steep steps.',
-      'Modest attire covering shoulders and knees is recommended near monastic courtyards and heritage points.',
-      'Keep mobile phones and cameras strapped tightly; sudden strong gusts are common on the open summit plateau.',
-    ];
+
+  Widget _buildTravelTips(Map<String, dynamic> destination) {
+    final tips = (destination['travelTips'] as List<dynamic>? ?? [])
+        .cast<String>();
 
     final icons = [
       Icons.water_drop_outlined,
@@ -1058,7 +1160,7 @@ class _DestinationDetailsScreenState
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Icon(
-                      icons[index],
+                      icons[index % icons.length],
                       color: AppColors.secondary,
                       size: 16,
                     ),
@@ -1083,39 +1185,64 @@ class _DestinationDetailsScreenState
     );
   }
 
+
   // --------------------------------------------------
   // BOTTOM ACTION BAR
   // --------------------------------------------------
 
+
+
   Widget _buildBottomBar() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-      decoration: BoxDecoration(
-        color: _background,
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.darkNavy.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, -3),
-          ),
-        ],
+      padding: EdgeInsets.fromLTRB(
+        16,
+        10,
+        16,
+        MediaQuery.of(context).padding.bottom + 12,
+      ),
+      decoration: const BoxDecoration(
+        color: Color(0xFFF4FAFD),
       ),
       child: Row(
         children: [
           Expanded(
             flex: 2,
             child: OutlinedButton.icon(
-              onPressed: () {
+              onPressed: () async {
+                final wasSaved = _isSaved;
+
                 setState(() {
                   _isSaved = !_isSaved;
                 });
 
-                _showMessage(
-                  _isSaved
-                      ? 'Sigiriya added to saved places.'
-                      : 'Sigiriya removed from saved places.',
-                );
+                try {
+                  if (_isSaved) {
+                    await _savedPlacesService.saveDestination(
+                      widget.destinationId,
+                    );
+                  } else {
+                    await _savedPlacesService.removeDestination(
+                      widget.destinationId,
+                    );
+                  }
+
+                  if (!mounted) return;
+
+                  _showMessage(
+                    _isSaved
+                        ? 'Destination added to saved places.'
+                        : 'Destination removed from saved places.',
+                  );
+                } catch (error) {
+                  if (!mounted) return;
+
+                  setState(() {
+                    _isSaved = wasSaved;
+                  });
+
+                  _showMessage('Unable to update saved places.');
+                }
               },
               icon: Icon(
                 _isSaved
@@ -1144,10 +1271,7 @@ class _DestinationDetailsScreenState
               onPressed: () {
                 _showMessage('Add to Trip functionality coming soon.');
               },
-              icon: const Icon(
-                Icons.add_rounded,
-                size: 19,
-              ),
+              icon: const Icon(Icons.add_rounded, size: 19),
               label: const Text('Add to Trip'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.secondary,
@@ -1164,6 +1288,8 @@ class _DestinationDetailsScreenState
       ),
     );
   }
+
+
 
   // --------------------------------------------------
   // REUSABLE SECTION HEADERS

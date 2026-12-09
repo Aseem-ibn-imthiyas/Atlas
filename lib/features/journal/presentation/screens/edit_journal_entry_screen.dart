@@ -1,9 +1,20 @@
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'dart:io';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:atlas/core/services/journal_service.dart';
+import 'package:atlas/core/services/trip_service.dart';
 
 class EditJournalEntryScreen extends StatefulWidget {
-  const EditJournalEntryScreen({super.key});
+  final String journalId;
+
+  const EditJournalEntryScreen({
+    super.key,
+    required this.journalId,
+  });
 
   @override
   State<EditJournalEntryScreen> createState() =>
@@ -13,22 +24,34 @@ class EditJournalEntryScreen extends StatefulWidget {
 class _EditJournalEntryScreenState extends State<EditJournalEntryScreen> {
   static const Color _navy = Color(0xFF173B4A);
   static const Color _teal = Color(0xFF087F70);
-  static const Color _turquoise = Color(0xFF38C6C7);
   static const Color _background = Color(0xFFF7FCFC);
   static const Color _muted = Color(0xFF82949D);
   static const Color _lightBlue = Color(0xFFEAF6FD);
 
+  final JournalService _journalService = JournalService();
+  final TripService _tripService = TripService();
+
+  final ImagePicker _imagePicker = ImagePicker();
+
+  bool _isLoading = true;
+  bool _isUpdating = false;
+
+  File? _selectedCoverImage;
+  String? _existingCoverImage;
+
+  List<Map<String, dynamic>> _trips = [];
+
+  String? _selectedTripId;
+  String? _selectedTripName;
+
   final TextEditingController _titleController =
-  TextEditingController(text: 'Ella Adventure');
+  TextEditingController();
 
   final TextEditingController _descriptionController =
-  TextEditingController(
-    text:
-    'A relaxing trip to explore the beautiful hill country of Sri Lanka, misty tea trails, and scenic waterfalls.',
-  );
+  TextEditingController();
 
   final TextEditingController _locationController =
-  TextEditingController(text: 'Nine Arch Bridge, Demodara, Ella');
+  TextEditingController();
 
   final List<String> _availableTags = [
     'Adventure',
@@ -39,19 +62,76 @@ class _EditJournalEntryScreenState extends State<EditJournalEntryScreen> {
     'Relaxation',
   ];
 
-  final List<String> _selectedTags = [
-    'Adventure',
-    'Nature',
-    'Culture',
-  ];
+  final List<String> _selectedTags = [];
 
-  final List<String> _photos = [
-    'assets/images/Elle.png',
-    'assets/images/Nuwaraeliya.png',
-    'assets/images/Sigiriya.png',
-  ];
+  DateTime _selectedDate = DateTime.now();
 
-  DateTime _selectedDate = DateTime(2026, 12, 12);
+  @override
+  void initState() {
+    super.initState();
+    _loadJournalEntry();
+  }
+
+  Future<void> _loadJournalEntry() async {
+    try {
+      final results = await Future.wait([
+        _journalService.getJournalEntry(widget.journalId),
+        _tripService.getTrips(),
+      ]);
+
+      final journal = results[0] as Map<String, dynamic>?;
+      final trips = results[1] as List<Map<String, dynamic>>;
+
+      if (journal == null) {
+        throw Exception('Journal entry not found.');
+      }
+
+      final journalDate = journal['journalDate'] is Timestamp
+          ? (journal['journalDate'] as Timestamp).toDate()
+          : DateTime.now();
+
+      final tags = List<String>.from(journal['tags'] ?? []);
+
+      if (!mounted) return;
+
+      setState(() {
+        _trips = trips;
+
+        _titleController.text = journal['title'] ?? '';
+        _descriptionController.text = journal['description'] ?? '';
+        _locationController.text = journal['location'] ?? '';
+
+        _selectedTripId = journal['tripId']?.toString();
+        _selectedTripName = journal['tripName']?.toString();
+
+        _selectedDate = journalDate;
+
+        _selectedTags
+          ..clear()
+          ..addAll(tags);
+
+        for (final tag in tags) {
+          if (!_availableTags.contains(tag)) {
+            _availableTags.add(tag);
+          }
+        }
+
+        _existingCoverImage = journal['coverImage']?.toString();
+
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() => _isLoading = false);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Unable to load journal entry: $e'),
+        ),
+      );
+    }
+  }
 
   @override
   void dispose() {
@@ -94,11 +174,28 @@ class _EditJournalEntryScreenState extends State<EditJournalEntryScreen> {
   }
 
   Future<void> _selectDate() async {
+    if (_selectedTripId == null) return;
+
+    final trip = _trips.firstWhere(
+          (trip) => trip['id'] == _selectedTripId,
+    );
+
+    final startDate = (trip['startDate'] as dynamic).toDate();
+    final endDate = (trip['endDate'] as dynamic).toDate();
+
+    DateTime initialDate = _selectedDate;
+
+    if (initialDate.isBefore(startDate)) {
+      initialDate = startDate;
+    } else if (initialDate.isAfter(endDate)) {
+      initialDate = endDate;
+    }
+
     final selected = await showDatePicker(
       context: context,
-      initialDate: _selectedDate,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2035),
+      initialDate: initialDate,
+      firstDate: startDate,
+      lastDate: endDate,
       builder: (context, child) {
         return Theme(
           data: Theme.of(context).copyWith(
@@ -114,7 +211,7 @@ class _EditJournalEntryScreenState extends State<EditJournalEntryScreen> {
       },
     );
 
-    if (selected != null) {
+    if (selected != null && mounted) {
       setState(() => _selectedDate = selected);
     }
   }
@@ -176,23 +273,53 @@ class _EditJournalEntryScreenState extends State<EditJournalEntryScreen> {
     );
   }
 
-  void _chooseImage() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Image picker integration coming soon.'),
-      ),
-    );
+  Future<void> _chooseImage() async {
+    try {
+      final XFile? image = await _imagePicker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+      );
+
+      if (image == null || !mounted) return;
+
+      final directory = await getApplicationDocumentsDirectory();
+
+      final imageDirectory = Directory(
+        '${directory.path}/journal_images',
+      );
+
+      if (!await imageDirectory.exists()) {
+        await imageDirectory.create(recursive: true);
+      }
+
+      final extension = image.path.contains('.')
+          ? image.path.split('.').last
+          : 'jpg';
+
+      final fileName =
+          'journal_${DateTime.now().microsecondsSinceEpoch}.$extension';
+
+      final savedImage = await File(image.path).copy(
+        '${imageDirectory.path}/$fileName',
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _selectedCoverImage = savedImage;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to save selected image.'),
+        ),
+      );
+    }
   }
 
-  void _addPhoto() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Photo picker integration coming soon.'),
-      ),
-    );
-  }
-
-  void _updateJournalEntry() {
+  Future<void> _updateJournalEntry() async {
     if (_titleController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -202,21 +329,71 @@ class _EditJournalEntryScreenState extends State<EditJournalEntryScreen> {
       return;
     }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Journal entry updated successfully!'),
-      ),
-    );
+    if (_selectedTripId == null || _selectedTripName == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please select a trip first.'),
+        ),
+      );
+      return;
+    }
 
-    context.pop();
+    setState(() => _isUpdating = true);
+
+    try {
+      await _journalService.updateJournalEntry(
+        journalId: widget.journalId,
+        updates: {
+          'tripId': _selectedTripId,
+          'tripName': _selectedTripName,
+          'title': _titleController.text.trim(),
+          'description': _descriptionController.text.trim(),
+          'journalDate': Timestamp.fromDate(_selectedDate),
+          'location': _locationController.text.trim(),
+          'tags': List<String>.from(_selectedTags),
+          'coverImage': _selectedCoverImage?.path ??
+              _existingCoverImage ??
+              '',
+        },
+      );
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Journal entry updated successfully!'),
+        ),
+      );
+
+      context.pop();
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to update journal entry: $e'),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isUpdating = false);
+      }
+    }
   }
+
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
-        child: SingleChildScrollView(
+        child: _isLoading
+            ? const Center(
+          child: CircularProgressIndicator(
+            color: _teal,
+          ),
+        )
+            : SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(35, 32, 35, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -230,11 +407,11 @@ class _EditJournalEntryScreenState extends State<EditJournalEntryScreen> {
               _buildDescriptionField(),
               const SizedBox(height: 32),
               _buildDateSection(),
+              const SizedBox(height: 30),
+              _buildTripSelection(),
               const SizedBox(height: 35),
               _buildLocationSection(),
               const SizedBox(height: 34),
-              _buildPhotosSection(),
-              const SizedBox(height: 35),
               _buildTagsSection(),
 
               const SizedBox(height: 24),
@@ -247,6 +424,7 @@ class _EditJournalEntryScreenState extends State<EditJournalEntryScreen> {
       ),
     );
   }
+
 
   Widget _buildHeader() {
     return Column(
@@ -287,13 +465,34 @@ class _EditJournalEntryScreenState extends State<EditJournalEntryScreen> {
   }
 
   Widget _buildCoverImage() {
+    final String? imagePath = _selectedCoverImage?.path ??
+        (_existingCoverImage?.isNotEmpty == true
+            ? _existingCoverImage
+            : null);
+
+    ImageProvider imageProvider;
+
+    if (_selectedCoverImage != null) {
+      imageProvider = FileImage(_selectedCoverImage!);
+    } else if (imagePath != null &&
+        File(imagePath).existsSync()) {
+      imageProvider = FileImage(File(imagePath));
+    } else if (imagePath != null &&
+        imagePath.startsWith('assets/')) {
+      imageProvider = AssetImage(imagePath);
+    } else {
+      imageProvider = const AssetImage(
+        'assets/images/Nuwareliya.png',
+      );
+    }
+
     return Container(
       height: 176,
       width: double.infinity,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(17),
-        image: const DecorationImage(
-          image: AssetImage('assets/images/Nuwaraeliya.png'),
+        image: DecorationImage(
+          image: imageProvider,
           fit: BoxFit.cover,
         ),
         boxShadow: [
@@ -357,14 +556,14 @@ class _EditJournalEntryScreenState extends State<EditJournalEntryScreen> {
               ),
             ),
           ),
-          const Positioned(
+          Positioned(
             left: 13,
             bottom: 14,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'CENTRAL HIGHLANDS',
+                const Text(
+                  'TRAVEL MEMORY',
                   style: TextStyle(
                     color: Colors.white70,
                     fontSize: 10,
@@ -373,45 +572,14 @@ class _EditJournalEntryScreenState extends State<EditJournalEntryScreen> {
                   ),
                 ),
                 Text(
-                  'Ella, Badulla District',
-                  style: TextStyle(
+                  _selectedTripName ?? 'Your Journey',
+                  style: const TextStyle(
                     color: Colors.white,
                     fontSize: 14,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
               ],
-            ),
-          ),
-          Positioned(
-            right: 12,
-            bottom: 14,
-            child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 6,
-              ),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.40),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: const Row(
-                children: [
-                  Icon(
-                    Icons.cloud_outlined,
-                    color: _turquoise,
-                    size: 14,
-                  ),
-                  SizedBox(width: 4),
-                  Text(
-                    '23°C · Clear Sky',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                    ),
-                  ),
-                ],
-              ),
             ),
           ),
         ],
@@ -547,9 +715,9 @@ class _EditJournalEntryScreenState extends State<EditJournalEntryScreen> {
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      const Text(
-                        'Highland Autumn Itinerary',
-                        style: TextStyle(
+                      Text(
+                        _selectedTripName ?? 'No associated trip',
+                        style: const TextStyle(
                           color: Color(0xFF666666),
                           fontSize: 11,
                         ),
@@ -563,6 +731,62 @@ class _EditJournalEntryScreenState extends State<EditJournalEntryScreen> {
                   size: 20,
                 ),
               ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTripSelection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionLabel('Associated Trip'),
+        const SizedBox(height: 10),
+        _inputContainer(
+          height: 54,
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              value: _trips.any(
+                    (trip) => trip['id'] == _selectedTripId,
+              )
+                  ? _selectedTripId
+                  : null,
+              isExpanded: true,
+              hint: const Text(
+                'Select a trip',
+                style: TextStyle(
+                  color: _muted,
+                  fontSize: 14,
+                ),
+              ),
+              items: _trips.map((trip) {
+                return DropdownMenuItem<String>(
+                  value: trip['id'].toString(),
+                  child: Text(
+                    trip['tripName']?.toString() ?? 'Unnamed Trip',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: _navy,
+                      fontSize: 14,
+                    ),
+                  ),
+                );
+              }).toList(),
+              onChanged: (value) {
+                if (value == null) return;
+
+                final trip = _trips.firstWhere(
+                      (trip) => trip['id'] == value,
+                );
+
+                setState(() {
+                  _selectedTripId = value;
+                  _selectedTripName =
+                      trip['tripName']?.toString();
+                });
+              },
             ),
           ),
         ),
@@ -678,142 +902,6 @@ class _EditJournalEntryScreenState extends State<EditJournalEntryScreen> {
                 ),
               ],
             ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildPhotosSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Add Photos',
-                    style: TextStyle(
-                      color: _navy,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  Text(
-                    'Keep your favourite moments together.',
-                    style: TextStyle(
-                      color: Color(0xFF555555),
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 9,
-                vertical: 5,
-              ),
-              decoration: BoxDecoration(
-                color: _lightBlue,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Text(
-                '${_photos.length} Photos added',
-                style: const TextStyle(
-                  color: _teal,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: 100,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            children: [
-              GestureDetector(
-                onTap: _addPhoto,
-                child: Container(
-                  width: 96,
-                  height: 96,
-                  margin: const EdgeInsets.only(right: 12),
-                  decoration: BoxDecoration(
-                    color: _background,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: Colors.black.withValues(alpha: 0.035),
-                    ),
-                  ),
-                  child: const Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.add_a_photo_outlined,
-                        color: _teal,
-                        size: 23,
-                      ),
-                      SizedBox(height: 5),
-                      Text(
-                        '+ Add',
-                        style: TextStyle(
-                          color: _navy,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              ..._photos.asMap().entries.map((entry) {
-                return Padding(
-                  padding: const EdgeInsets.only(right: 12),
-                  child: Stack(
-                    children: [
-                      ClipOval(
-                        child: Image.asset(
-                          entry.value,
-                          width: 96,
-                          height: 96,
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                      Positioned(
-                        top: 3,
-                        right: 3,
-                        child: GestureDetector(
-                          onTap: () {
-                            setState(() {
-                              _photos.removeAt(entry.key);
-                            });
-                          },
-                          child: Container(
-                            width: 23,
-                            height: 23,
-                            decoration: const BoxDecoration(
-                              color: Color(0xCC333333),
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.close,
-                              color: Colors.white,
-                              size: 14,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }),
-            ],
           ),
         ),
       ],
@@ -957,21 +1045,22 @@ class _EditJournalEntryScreenState extends State<EditJournalEntryScreen> {
   Widget _buildBottomBar() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(0, 4, 0, 8),
+      padding: const EdgeInsets.fromLTRB(10, 12, 10, 15),
       decoration: BoxDecoration(
         color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.055),
             blurRadius: 15,
-            offset: const Offset(0, -5),
+            offset: const Offset(0, 3),
           ),
         ],
       ),
       child: Row(
         children: [
           Expanded(
-            flex: 1,
+            flex: 2,
             child: SizedBox(
               height: 52,
               child: OutlinedButton(
@@ -980,6 +1069,9 @@ class _EditJournalEntryScreenState extends State<EditJournalEntryScreen> {
                   backgroundColor: Colors.white,
                   foregroundColor: _teal,
                   side: BorderSide.none,
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(0, 52),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(30),
                   ),
@@ -987,6 +1079,8 @@ class _EditJournalEntryScreenState extends State<EditJournalEntryScreen> {
                 ),
                 child: const Text(
                   'Cancel',
+                  maxLines: 1,
+                  softWrap: false,
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
@@ -997,15 +1091,26 @@ class _EditJournalEntryScreenState extends State<EditJournalEntryScreen> {
           ),
           const SizedBox(width: 12),
           Expanded(
-            flex: 3,
+            flex: 5,
             child: SizedBox(
               height: 52,
               child: ElevatedButton.icon(
-                onPressed: _updateJournalEntry,
-                icon: const Icon(Icons.check, size: 19),
-                label: const Text(
-                  'Update Journal Entry',
-                  style: TextStyle(
+                onPressed: _isUpdating ? null : _updateJournalEntry,
+                icon: _isUpdating
+                    ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+                    : const Icon(Icons.check, size: 19),
+                label: Text(
+                  _isUpdating ? 'Updating...' : 'Update Journal Entry',
+                  maxLines: 1,
+                  softWrap: false,
+                  style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
                   ),
@@ -1014,6 +1119,7 @@ class _EditJournalEntryScreenState extends State<EditJournalEntryScreen> {
                   backgroundColor: _teal,
                   foregroundColor: Colors.white,
                   elevation: 4,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(30),
                   ),

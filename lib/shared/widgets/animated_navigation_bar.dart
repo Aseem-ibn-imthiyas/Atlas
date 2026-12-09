@@ -1,9 +1,11 @@
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:atlas/app/theme/app_colors.dart';
+import 'package:atlas/app/theme/theme_provider.dart';
 
-class AnimatedNavigationBar extends StatelessWidget {
+class AnimatedNavigationBar extends ConsumerWidget {
   final int selectedIndex;
 
   const AnimatedNavigationBar({
@@ -12,6 +14,7 @@ class AnimatedNavigationBar extends StatelessWidget {
   });
 
   static const Color _selectedBackground = Color(0xFFE8F8F7);
+  static const Color _darkSelectedBackground = Color(0xFF25454D);
 
   static const List<_NavigationItem> _items = [
     _NavigationItem(
@@ -42,7 +45,21 @@ class AnimatedNavigationBar extends StatelessWidget {
   ];
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isDarkMode = ref.watch(themeProvider);
+
+    final backgroundColor =
+    isDarkMode ? const Color(0xFF1B2A32) : Colors.white;
+
+    final selectedBackground =
+    isDarkMode ? _darkSelectedBackground : _selectedBackground;
+
+    final iconColor =
+    isDarkMode ? const Color(0xFF38C6C7) : AppColors.secondary;
+
+    final labelColor =
+    isDarkMode ? const Color(0xFFF1F5F6) : AppColors.darkNavy;
+
     return SafeArea(
       top: false,
       child: Container(
@@ -52,11 +69,13 @@ class AnimatedNavigationBar extends StatelessWidget {
           vertical: 12,
         ),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: backgroundColor,
           borderRadius: BorderRadius.circular(40),
           boxShadow: [
             BoxShadow(
-              color: AppColors.darkNavy.withValues(alpha: 0.20),
+              color: AppColors.darkNavy.withValues(
+                alpha: isDarkMode ? 0.35 : 0.20,
+              ),
               blurRadius: 22,
               spreadRadius: 2,
               offset: const Offset(0, 9),
@@ -67,14 +86,26 @@ class AnimatedNavigationBar extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: List.generate(
             _items.length,
-                (index) => _buildNavigationItem(context, index),
+                (index) => _buildNavigationItem(
+              context,
+              index,
+              selectedBackground,
+              iconColor,
+              labelColor,
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildNavigationItem(BuildContext context, int index) {
+  Widget _buildNavigationItem(
+      BuildContext context,
+      int index,
+      Color selectedBackground,
+      Color iconColor,
+      Color labelColor,
+      ) {
     final item = _items[index];
     final isSelected = selectedIndex == index;
 
@@ -94,7 +125,7 @@ class AnimatedNavigationBar extends StatelessWidget {
         ),
         decoration: BoxDecoration(
           color: isSelected
-              ? _selectedBackground
+              ? selectedBackground
               : Colors.transparent,
           borderRadius: BorderRadius.circular(30),
         ),
@@ -104,7 +135,7 @@ class AnimatedNavigationBar extends StatelessWidget {
             Icon(
               item.icon,
               size: 21,
-              color: AppColors.secondary,
+              color: iconColor,
             ),
             AnimatedSize(
               duration: const Duration(milliseconds: 300),
@@ -116,7 +147,7 @@ class AnimatedNavigationBar extends StatelessWidget {
                   Text(
                     item.label,
                     style: TextStyle(
-                      color: AppColors.darkNavy,
+                      color: labelColor,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),

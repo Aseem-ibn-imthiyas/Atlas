@@ -1,63 +1,91 @@
 
-import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
-import '../../../../shared/widgets/animated_navigation_bar.dart';
+import 'dart:io';
 
-class JournalScreen extends StatefulWidget {
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+import '../../../../shared/widgets/animated_navigation_bar.dart';
+import '../../../../core/services/journal_service.dart';
+import '../../../../app/theme/theme_provider.dart';
+
+class JournalScreen extends ConsumerStatefulWidget {
   const JournalScreen({super.key});
 
   @override
-  State<JournalScreen> createState() => _JournalScreenState();
+  ConsumerState<JournalScreen> createState() => _JournalScreenState();
 }
 
-class _JournalScreenState extends State<JournalScreen> {
+class _JournalScreenState extends ConsumerState<JournalScreen> {
   static const Color _navy = Color(0xFF173B4A);
   static const Color _teal = Color(0xFF087F70);
   static const Color _turquoise = Color(0xFF38C6C7);
-  static const Color _background = Color(0xFFF7FCFC);
   static const Color _muted = Color(0xFF82949D);
   static const Color _lightBlue = Color(0xFFEAF6FD);
 
-  final TextEditingController _searchController = TextEditingController();
+  bool _isDark = false;
+
+  Color get _background =>
+      _isDark ? const Color(0xFF101C22) : const Color(0xFFF7FCFC);
+
+  Color get _surface =>
+      _isDark ? const Color(0xFF1B2A32) : Colors.white;
+
+  Color get _primaryText =>
+      _isDark ? const Color(0xFFF1F5F6) : _navy;
+
+  Color get _secondaryText =>
+      _isDark ? const Color(0xFFB0BEC5) : const Color(0xFF555555);
+
+  Color get _border =>
+      _isDark ? const Color(0xFF344750) : const Color(0xFFE6EFF3);
+
+  Color get _softSurface =>
+      _isDark ? const Color(0xFF243943) : _lightBlue;
+
+  Color get _searchBackground =>
+      _isDark ? const Color(0xFF1B2A32) : const Color(0xFFF7FCFC);
+
+  final TextEditingController _searchController =
+  TextEditingController();
+
+  final JournalService _journalService = JournalService();
 
   int _selectedFilter = 0;
-  String _selectedTrip = 'Ella';
+  String _selectedTrip = 'All';
+  bool _isLoading = true;
+  String? _loadError;
+  bool _sortNewestFirst = true;
 
-  final List<_JournalEntry> _entries = [
-    _JournalEntry(
-      date: '12 DEC 2026',
-      trip: 'Ella Adventure · Day 1',
-      title: 'Watching the Morning...',
-      location: 'Demodara, Ella, Sri Lanka',
-      description:
-      'The morning started with fresh mountain air and the rhythmic chug of the train.',
-      image: 'assets/images/Journal_Entry.png',
-      photos: 3,
-      synced: false,
-    ),
-    _JournalEntry(
-      date: '08 NOV 2026',
-      trip: 'Cultural Triangle Expedition · Day 2',
-      title: 'Sunrise Climb to the Summit',
-      location: 'Sigiriya, Central Province',
-      description:
-      'Breathtaking panoramic views after climbing 1,200 steps through the ancient landscape.',
-      image: 'assets/images/Sigiriya.png',
-      photos: 6,
-      synced: true,
-    ),
-    _JournalEntry(
-      date: '24 OCT 2026',
-      trip: 'Southern Beaches Getaway · Day 3',
-      title: 'Sunset Sailing & Secret Coral',
-      location: 'Mirissa Bay, Southern Coast',
-      description:
-      'Spotted blue whales just 4 miles off the coast before anchoring in a peaceful bay.',
-      image: 'assets/images/Galle_Fort.png',
-      photos: 4,
-      synced: true,
-    ),
-  ];
+  List<_JournalEntry> _entries = [];
+
+  int get _totalPhotos =>
+      _entries.fold(0, (total, entry) => total + entry.photos);
+
+  int get _totalTrips => _entries
+      .map((entry) => entry.tripId)
+      .where((id) => id.isNotEmpty)
+      .toSet()
+      .length;
+
+  List<String> get _availableTrips => _entries
+      .map((entry) => entry.trip)
+      .where((trip) => trip.isNotEmpty)
+      .toSet()
+      .toList();
+
+  List<_JournalEntry> get _sortedEntries {
+    final entries = List<_JournalEntry>.from(_filteredEntries);
+
+    entries.sort((a, b) {
+      final comparison = a.journalDate.compareTo(b.journalDate);
+      return _sortNewestFirst ? -comparison : comparison;
+    });
+
+    return entries;
+  }
 
   List<_JournalEntry> get _filteredEntries {
     final query = _searchController.text.trim().toLowerCase();
@@ -68,11 +96,17 @@ class _JournalScreenState extends State<JournalScreen> {
           entry.location.toLowerCase().contains(query) ||
           entry.trip.toLowerCase().contains(query);
 
-      final matchesTrip = _selectedTrip == 'All' ||
-          entry.trip.toLowerCase().contains(_selectedTrip.toLowerCase());
+      final matchesTrip =
+          _selectedTrip == 'All' || entry.trip == _selectedTrip;
 
       return matchesSearch && matchesTrip;
     }).toList();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadJournalEntries();
   }
 
   @override
@@ -81,58 +115,227 @@ class _JournalScreenState extends State<JournalScreen> {
     super.dispose();
   }
 
+  // ============================================================
+  // SCREEN SHELL
+  // ============================================================
+
+  Widget _screenShell({
+    required Widget body,
+    Widget? bottomNavigationBar,
+  }) {
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: _background,
+        statusBarIconBrightness:
+        _isDark ? Brightness.light : Brightness.dark,
+        statusBarBrightness:
+        _isDark ? Brightness.dark : Brightness.light,
+        systemNavigationBarColor: _background,
+        systemNavigationBarIconBrightness:
+        _isDark ? Brightness.light : Brightness.dark,
+      ),
+      child: Theme(
+        data: ThemeData(
+          brightness: _isDark ? Brightness.dark : Brightness.light,
+          scaffoldBackgroundColor: _background,
+          colorScheme: ColorScheme(
+            brightness: _isDark ? Brightness.dark : Brightness.light,
+            primary: _teal,
+            onPrimary: Colors.white,
+            secondary: _turquoise,
+            onSecondary: _navy,
+            error: Colors.red,
+            onError: Colors.white,
+            surface: _surface,
+            onSurface: _primaryText,
+          ),
+        ),
+        child: Scaffold(
+          backgroundColor: _background,
+          body: body,
+          bottomNavigationBar: bottomNavigationBar,
+        ),
+      ),
+    );
+  }
+
+  // ============================================================
+  // JOURNAL DATA
+  // ============================================================
+
+  Future<void> _loadJournalEntries() async {
+    try {
+      final journalEntries =
+      await _journalService.getJournalEntries();
+
+      if (!mounted) return;
+
+      setState(() {
+        _entries = journalEntries
+            .map((entry) => _JournalEntry.fromMap(entry))
+            .toList();
+
+        _isLoading = false;
+        _loadError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _isLoading = false;
+        _loadError = 'Unable to load journal entries.';
+      });
+    }
+  }
+
+  Future<void> _deleteEntry(_JournalEntry entry) async {
+    try {
+      await _journalService.deleteJournalEntry(entry.id);
+
+      if (!mounted) return;
+
+      setState(() {
+        _entries.removeWhere((item) => item.id == entry.id);
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Journal entry deleted successfully.'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to delete journal entry.'),
+        ),
+      );
+    }
+  }
+
+  // ============================================================
+  // IMAGE HELPERS
+  // ============================================================
+
+  ImageProvider _getJournalImageProvider(String imagePath) {
+    if (imagePath.isNotEmpty) {
+      final file = File(imagePath);
+
+      if (file.existsSync()) {
+        return FileImage(file);
+      }
+
+      if (imagePath.startsWith('assets/')) {
+        return AssetImage(imagePath);
+      }
+    }
+
+    return const AssetImage('assets/images/Nuwareliya.png');
+  }
+
+  Widget _buildJournalImage({
+    required String imagePath,
+    required double width,
+    required double height,
+  }) {
+    final File imageFile = File(imagePath);
+
+    final ImageProvider imageProvider =
+    imagePath.isNotEmpty && imageFile.existsSync()
+        ? FileImage(imageFile)
+        : AssetImage(
+      imagePath.isNotEmpty
+          ? imagePath
+          : 'assets/images/Nuwareliya.png',
+    );
+
+    return Image(
+      image: imageProvider,
+      width: width,
+      height: height,
+      fit: BoxFit.cover,
+      errorBuilder: (context, error, stackTrace) {
+        return Container(
+          width: width,
+          height: height,
+          color: _softSurface,
+          child: const Icon(
+            Icons.photo,
+            color: _teal,
+          ),
+        );
+      },
+    );
+  }
+
+  // ============================================================
+  // NAVIGATION
+  // ============================================================
+
   void _openCreateEntry() {
     context.push('/create-journal-entry');
   }
 
   void _openEntry(_JournalEntry entry) {
-    context.push('/journal-entry-details');
+    context.push('/journal-entry-details/${entry.id}');
   }
+
+  // ============================================================
+  // FILTER OPTIONS
+  // ============================================================
 
   void _showFilterOptions() {
     showModalBottomSheet(
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: _surface,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(24),
+        ),
       ),
-      builder: (context) {
+      builder: (sheetContext) {
         return Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 'Filter Memories',
                 style: TextStyle(
                   fontSize: 19,
                   fontWeight: FontWeight.w800,
-                  color: _navy,
+                  color: _primaryText,
                 ),
               ),
               const SizedBox(height: 20),
-              const Text(
+              Text(
                 'Select Trip',
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
-                  color: _navy,
+                  color: _primaryText,
                 ),
               ),
               const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
-                children: ['All', 'Ella', 'Cultural Triangle', 'Southern Beaches']
-                    .map((trip) {
+                runSpacing: 8,
+                children: ['All', ..._availableTrips].map((trip) {
                   final selected = _selectedTrip == trip;
 
                   return ChoiceChip(
                     label: Text(trip),
                     selected: selected,
-                    selectedColor: _lightBlue,
+                    selectedColor: _softSurface,
+                    backgroundColor: _searchBackground,
+                    labelStyle: TextStyle(
+                      color: selected ? _teal : _primaryText,
+                    ),
+                    side: BorderSide(color: _border),
                     onSelected: (_) {
                       setState(() => _selectedTrip = trip);
-                      Navigator.pop(context);
+                      Navigator.pop(sheetContext);
                     },
                   );
                 }).toList(),
@@ -145,12 +348,53 @@ class _JournalScreenState extends State<JournalScreen> {
     );
   }
 
+  // ============================================================
+  // BUILD
+  // ============================================================
+
   @override
   Widget build(BuildContext context) {
-    final entries = _filteredEntries;
+    _isDark = ref.watch(themeProvider);
 
-    return Scaffold(
-      backgroundColor: Colors.white,
+    final entries = _sortedEntries;
+
+    if (_isLoading) {
+      return _screenShell(
+        body: Center(
+          child: CircularProgressIndicator(
+            color: _teal,
+          ),
+        ),
+      );
+    }
+
+    if (_loadError != null) {
+      return _screenShell(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Unable to load journal entries.',
+                style: TextStyle(color: _primaryText),
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton(
+                onPressed: () {
+                  setState(() {
+                    _isLoading = true;
+                  });
+                  _loadJournalEntries();
+                },
+                child: const Text('Try Again'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return _screenShell(
       body: SafeArea(
         child: CustomScrollView(
           slivers: [
@@ -174,7 +418,7 @@ class _JournalScreenState extends State<JournalScreen> {
               ),
             ),
             if (entries.isEmpty)
-              const SliverFillRemaining(
+              SliverFillRemaining(
                 hasScrollBody: false,
                 child: Center(
                   child: Text(
@@ -207,11 +451,15 @@ class _JournalScreenState extends State<JournalScreen> {
     );
   }
 
+  // ============================================================
+  // HEADER
+  // ============================================================
+
   Widget _buildHeader() {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        const Expanded(
+        Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -220,16 +468,16 @@ class _JournalScreenState extends State<JournalScreen> {
                 style: TextStyle(
                   fontSize: 29,
                   fontWeight: FontWeight.w800,
-                  color: Colors.black,
+                  color: _primaryText,
                   letterSpacing: -0.8,
                 ),
               ),
-              SizedBox(height: 3),
+              const SizedBox(height: 3),
               Text(
                 'Recall Travel Memories',
                 style: TextStyle(
                   fontSize: 15,
-                  color: Color(0xFF555555),
+                  color: _secondaryText,
                 ),
               ),
             ],
@@ -245,13 +493,21 @@ class _JournalScreenState extends State<JournalScreen> {
             child: const SizedBox(
               width: 49,
               height: 49,
-              child: Icon(Icons.add, color: Colors.white, size: 27),
+              child: Icon(
+                Icons.add,
+                color: Colors.white,
+                size: 27,
+              ),
             ),
           ),
         ),
       ],
     );
   }
+
+  // ============================================================
+  // STATISTICS
+  // ============================================================
 
   Widget _buildStatistics() {
     return Column(
@@ -269,27 +525,46 @@ class _JournalScreenState extends State<JournalScreen> {
         const SizedBox(height: 17),
         Row(
           children: [
-            _statCard(Icons.map_outlined, '12', 'Entries'),
+            _statCard(
+              Icons.map_outlined,
+              _entries.length.toString(),
+              'Entries',
+            ),
             const SizedBox(width: 8),
-            _statCard(Icons.explore_outlined, '5', 'Trips'),
+            _statCard(
+              Icons.explore_outlined,
+              _totalTrips.toString(),
+              'Trips',
+            ),
             const SizedBox(width: 8),
-            _statCard(Icons.camera_alt_outlined, '28', 'Photos'),
+            _statCard(
+              Icons.camera_alt_outlined,
+              _totalPhotos.toString(),
+              'Photos',
+            ),
           ],
         ),
       ],
     );
   }
 
-  Widget _statCard(IconData icon, String count, String label) {
+  Widget _statCard(
+      IconData icon,
+      String count,
+      String label,
+      ) {
     return Expanded(
       child: Container(
         height: 80,
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: _surface,
           borderRadius: BorderRadius.circular(15),
+          border: Border.all(color: _border),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.035),
+              color: Colors.black.withValues(
+                alpha: _isDark ? 0.12 : 0.035,
+              ),
               blurRadius: 8,
               offset: const Offset(0, 3),
             ),
@@ -301,24 +576,31 @@ class _JournalScreenState extends State<JournalScreen> {
             Container(
               width: 32,
               height: 32,
-              decoration: const BoxDecoration(
-                color: _lightBlue,
+              decoration: BoxDecoration(
+                color: _softSurface,
                 shape: BoxShape.circle,
               ),
-              child: Icon(icon, color: _teal, size: 19),
+              child: Icon(
+                icon,
+                color: _isDark ? _turquoise : _teal,
+                size: 19,
+              ),
             ),
             const SizedBox(height: 3),
             Text(
               count,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w800,
-                color: _navy,
+                color: _primaryText,
               ),
             ),
             Text(
               label,
-              style: const TextStyle(fontSize: 11, color: Colors.black54),
+              style: TextStyle(
+                fontSize: 11,
+                color: _secondaryText,
+              ),
             ),
           ],
         ),
@@ -326,26 +608,40 @@ class _JournalScreenState extends State<JournalScreen> {
     );
   }
 
+  // ============================================================
+  // SEARCH BAR
+  // ============================================================
+
   Widget _buildSearchBar() {
     return Container(
       height: 44,
       padding: const EdgeInsets.symmetric(horizontal: 15),
       decoration: BoxDecoration(
-        color: _background,
+        color: _searchBackground,
         borderRadius: BorderRadius.circular(25),
+        border: Border.all(color: _border),
       ),
       child: Row(
         children: [
-          const Icon(Icons.search, color: Color(0xFF555555), size: 21),
+          Icon(
+            Icons.search,
+            color: _secondaryText,
+            size: 21,
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: TextField(
               controller: _searchController,
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
+              style: TextStyle(
+                color: _primaryText,
+                fontSize: 14,
+              ),
+              cursorColor: _teal,
+              decoration: InputDecoration(
                 hintText: 'Search memories',
                 hintStyle: TextStyle(
-                  color: Colors.grey,
+                  color: _muted,
                   fontSize: 14,
                 ),
                 border: InputBorder.none,
@@ -365,13 +661,13 @@ class _JournalScreenState extends State<JournalScreen> {
             child: Container(
               width: 30,
               height: 30,
-              decoration: const BoxDecoration(
-                color: _lightBlue,
+              decoration: BoxDecoration(
+                color: _softSurface,
                 shape: BoxShape.circle,
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.tune,
-                color: _navy,
+                color: _isDark ? _turquoise : _navy,
                 size: 17,
               ),
             ),
@@ -381,28 +677,43 @@ class _JournalScreenState extends State<JournalScreen> {
     );
   }
 
+  // ============================================================
+  // FILTERS
+  // ============================================================
+
   Widget _buildFilters() {
     return Row(
       children: [
-        _filterTab('All Entries', 0, '12'),
+        _filterTab(
+          'All Entries',
+          0,
+          _entries.length.toString(),
+        ),
         const SizedBox(width: 8),
         _filterTab('Recent', 1),
         const SizedBox(width: 8),
         Expanded(
           child: PopupMenuButton<String>(
+            color: _surface,
             onSelected: (value) {
               setState(() => _selectedTrip = value);
             },
-            itemBuilder: (context) => const [
-              PopupMenuItem(value: 'All', child: Text('All Trips')),
-              PopupMenuItem(value: 'Ella', child: Text('Ella')),
+            itemBuilder: (context) => [
               PopupMenuItem(
-                value: 'Cultural Triangle',
-                child: Text('Cultural Triangle'),
+                value: 'All',
+                child: Text(
+                  'All Trips',
+                  style: TextStyle(color: _primaryText),
+                ),
               ),
-              PopupMenuItem(
-                value: 'Southern Beaches',
-                child: Text('Southern Beaches'),
+              ..._availableTrips.map(
+                    (trip) => PopupMenuItem(
+                  value: trip,
+                  child: Text(
+                    trip,
+                    style: TextStyle(color: _primaryText),
+                  ),
+                ),
               ),
             ],
             child: Row(
@@ -412,13 +723,17 @@ class _JournalScreenState extends State<JournalScreen> {
                   child: Text(
                     'By Trip: $_selectedTrip',
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13,
-                      color: Color(0xFF333333),
+                      color: _primaryText,
                     ),
                   ),
                 ),
-                const Icon(Icons.keyboard_arrow_down, size: 17),
+                Icon(
+                  Icons.keyboard_arrow_down,
+                  size: 17,
+                  color: _secondaryText,
+                ),
               ],
             ),
           ),
@@ -427,7 +742,11 @@ class _JournalScreenState extends State<JournalScreen> {
     );
   }
 
-  Widget _filterTab(String label, int index, [String? count]) {
+  Widget _filterTab(
+      String label,
+      int index, [
+        String? count,
+      ]) {
     final selected = _selectedFilter == index;
 
     return GestureDetector(
@@ -437,7 +756,10 @@ class _JournalScreenState extends State<JournalScreen> {
         });
       },
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 9),
+        padding: const EdgeInsets.symmetric(
+          horizontal: 15,
+          vertical: 9,
+        ),
         decoration: BoxDecoration(
           color: selected ? _teal : Colors.transparent,
           borderRadius: BorderRadius.circular(25),
@@ -448,14 +770,18 @@ class _JournalScreenState extends State<JournalScreen> {
               label,
               style: TextStyle(
                 fontSize: 13,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: selected ? Colors.white : const Color(0xFF333333),
+                fontWeight:
+                selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? Colors.white : _primaryText,
               ),
             ),
             if (count != null) ...[
               const SizedBox(width: 6),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 2,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: 0.22),
                   borderRadius: BorderRadius.circular(10),
@@ -476,15 +802,25 @@ class _JournalScreenState extends State<JournalScreen> {
     );
   }
 
+  // ============================================================
+  // FEATURED MEMORY
+  // ============================================================
+
   Widget _buildFeaturedMemory() {
+    if (_entries.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final entry = _entries.first;
+
     return GestureDetector(
-      onTap: () => context.push('/journal-entry-details'),
+      onTap: () => _openEntry(entry),
       child: Container(
         height: 288,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(27),
-          image: const DecorationImage(
-            image: AssetImage('assets/images/Elle.png'),
+          image: DecorationImage(
+            image: _getJournalImageProvider(entry.image),
             fit: BoxFit.cover,
           ),
           boxShadow: [
@@ -517,25 +853,42 @@ class _JournalScreenState extends State<JournalScreen> {
                 children: [
                   _featuredTag('FEATURED MEMORY'),
                   const Spacer(),
-                  _featuredTag('Ella Adventure'),
+                  Flexible(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: _featuredTag(entry.trip),
+                    ),
+                  ),
                 ],
               ),
               const Spacer(),
-              const Row(
+              Row(
                 children: [
-                  Icon(Icons.location_on_outlined,
-                      color: Colors.white70, size: 14),
-                  SizedBox(width: 3),
-                  Text(
-                    'Ella, Sri Lanka  ·  12 Dec 2026',
-                    style: TextStyle(color: Colors.white70, fontSize: 11),
+                  const Icon(
+                    Icons.location_on_outlined,
+                    color: Colors.white70,
+                    size: 14,
+                  ),
+                  const SizedBox(width: 3),
+                  Expanded(
+                    child: Text(
+                      '${entry.location}  ·  ${entry.date}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 11,
+                      ),
+                    ),
                   ),
                 ],
               ),
               const SizedBox(height: 3),
-              const Text(
-                'A Beautiful Morning in Ella',
-                style: TextStyle(
+              Text(
+                entry.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
                   color: Colors.white,
                   fontSize: 15,
                   fontWeight: FontWeight.w800,
@@ -544,19 +897,31 @@ class _JournalScreenState extends State<JournalScreen> {
               const SizedBox(height: 19),
               Row(
                 children: [
-                  const Icon(Icons.camera_alt_outlined,
-                      color: Colors.white70, size: 13),
-                  const Text(
-                    ' 3',
-                    style: TextStyle(color: Colors.white70, fontSize: 11),
+                  const Icon(
+                    Icons.camera_alt_outlined,
+                    color: Colors.white70,
+                    size: 13,
+                  ),
+                  Text(
+                    ' ${entry.photos}',
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 11,
+                    ),
                   ),
                   const SizedBox(width: 9),
-                  const Icon(Icons.check_circle_outline,
-                      color: _turquoise, size: 13),
+                  const Icon(
+                    Icons.check_circle_outline,
+                    color: _turquoise,
+                    size: 13,
+                  ),
                   const SizedBox(width: 3),
                   const Text(
                     'Synced',
-                    style: TextStyle(color: _turquoise, fontSize: 11),
+                    style: TextStyle(
+                      color: _turquoise,
+                      fontSize: 11,
+                    ),
                   ),
                   const Spacer(),
                   const Text(
@@ -567,8 +932,11 @@ class _JournalScreenState extends State<JournalScreen> {
                       fontWeight: FontWeight.w800,
                     ),
                   ),
-                  const Icon(Icons.arrow_forward,
-                      color: _turquoise, size: 15),
+                  const Icon(
+                    Icons.arrow_forward,
+                    color: _turquoise,
+                    size: 15,
+                  ),
                 ],
               ),
             ],
@@ -580,7 +948,10 @@ class _JournalScreenState extends State<JournalScreen> {
 
   Widget _featuredTag(String label) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(
+        horizontal: 10,
+        vertical: 6,
+      ),
       decoration: BoxDecoration(
         color: Colors.black.withValues(alpha: 0.42),
         borderRadius: BorderRadius.circular(20),
@@ -596,43 +967,70 @@ class _JournalScreenState extends State<JournalScreen> {
     );
   }
 
+  // ============================================================
+  // MEMORIES HEADER AND SORTING
+  // ============================================================
+
   Widget _buildMemoriesHeader() {
     return Row(
       children: [
-        const Expanded(
+        Expanded(
           child: Text(
             'Your Memories',
             style: TextStyle(
-              color: _navy,
+              color: _primaryText,
               fontSize: 15,
               fontWeight: FontWeight.w800,
             ),
           ),
         ),
         PopupMenuButton<String>(
-          onSelected: (_) {
+          color: _surface,
+          onSelected: (value) {
             setState(() {
-              _entries.setAll(0, _entries.reversed.toList());
+              _sortNewestFirst = value == 'newest';
             });
           },
-          itemBuilder: (context) => const [
-            PopupMenuItem(value: 'newest', child: Text('Newest first')),
-            PopupMenuItem(value: 'oldest', child: Text('Oldest first')),
+          itemBuilder: (context) => [
+            PopupMenuItem(
+              value: 'newest',
+              child: Text(
+                'Newest first',
+                style: TextStyle(color: _primaryText),
+              ),
+            ),
+            PopupMenuItem(
+              value: 'oldest',
+              child: Text(
+                'Oldest first',
+                style: TextStyle(color: _primaryText),
+              ),
+            ),
           ],
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            padding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 6,
+            ),
             decoration: BoxDecoration(
-              color: _lightBlue,
+              color: _softSurface,
               borderRadius: BorderRadius.circular(20),
             ),
-            child: const Row(
+            child: Row(
               children: [
                 Text(
-                  'Sort: Newest first',
-                  style: TextStyle(fontSize: 11, color: _navy),
+                  'Sort: ${_sortNewestFirst ? 'Newest' : 'Oldest'} first',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: _isDark ? _turquoise : _navy,
+                  ),
                 ),
-                SizedBox(width: 4),
-                Icon(Icons.sort, size: 14, color: _navy),
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.sort,
+                  size: 14,
+                  color: _isDark ? _turquoise : _navy,
+                ),
               ],
             ),
           ),
@@ -641,15 +1039,22 @@ class _JournalScreenState extends State<JournalScreen> {
     );
   }
 
+  // ============================================================
+  // JOURNAL ENTRY CARD
+  // ============================================================
+
   Widget _buildEntryCard(_JournalEntry entry) {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 13),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: _surface,
         borderRadius: BorderRadius.circular(19),
+        border: Border.all(color: _border),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.035),
+            color: Colors.black.withValues(
+              alpha: _isDark ? 0.12 : 0.035,
+            ),
             blurRadius: 8,
             offset: const Offset(0, 3),
           ),
@@ -664,17 +1069,34 @@ class _JournalScreenState extends State<JournalScreen> {
               const Spacer(),
               PopupMenuButton<String>(
                 padding: EdgeInsets.zero,
-                icon: const Icon(Icons.more_horiz, size: 19),
+                icon: Icon(
+                  Icons.more_horiz,
+                  size: 19,
+                  color: _secondaryText,
+                ),
+                color: _surface,
                 onSelected: (value) {
                   if (value == 'edit') {
-                    context.push('/edit-journal-entry');
+                    context.push('/edit-journal-entry/${entry.id}');
                   } else if (value == 'delete') {
                     _confirmDelete(entry);
                   }
                 },
-                itemBuilder: (context) => const [
-                  PopupMenuItem(value: 'edit', child: Text('Edit Entry')),
-                  PopupMenuItem(value: 'delete', child: Text('Delete Entry')),
+                itemBuilder: (context) => [
+                  PopupMenuItem(
+                    value: 'edit',
+                    child: Text(
+                      'Edit Entry',
+                      style: TextStyle(color: _primaryText),
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'delete',
+                    child: Text(
+                      'Delete Entry',
+                      style: TextStyle(color: Colors.red),
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -689,17 +1111,10 @@ class _JournalScreenState extends State<JournalScreen> {
                 borderRadius: BorderRadius.circular(17),
                 child: Stack(
                   children: [
-                    Image.asset(
-                      entry.image,
+                    _buildJournalImage(
+                      imagePath: entry.image,
                       width: 96,
                       height: 96,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Container(
-                        width: 96,
-                        height: 96,
-                        color: _lightBlue,
-                        child: const Icon(Icons.photo, color: _teal),
-                      ),
                     ),
                     Positioned(
                       right: 0,
@@ -745,26 +1160,29 @@ class _JournalScreenState extends State<JournalScreen> {
                       entry.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w800,
-                        color: _navy,
+                        color: _primaryText,
                       ),
                     ),
                     const SizedBox(height: 4),
                     Row(
                       children: [
-                        const Icon(Icons.location_on_outlined,
-                            size: 13, color: _teal),
+                        const Icon(
+                          Icons.location_on_outlined,
+                          size: 13,
+                          color: _teal,
+                        ),
                         const SizedBox(width: 2),
                         Expanded(
                           child: Text(
                             entry.location,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10,
-                              color: Color(0xFF555555),
+                              color: _secondaryText,
                             ),
                           ),
                         ),
@@ -775,10 +1193,10 @@ class _JournalScreenState extends State<JournalScreen> {
                       entry.description,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         height: 1.45,
-                        color: Color(0xFF555555),
+                        color: _secondaryText,
                       ),
                     ),
                   ],
@@ -793,15 +1211,15 @@ class _JournalScreenState extends State<JournalScreen> {
                 entry.synced
                     ? Icons.cloud_done_outlined
                     : Icons.offline_pin_outlined,
-                color: _teal,
+                color: _isDark ? _turquoise : _teal,
                 size: 14,
               ),
               const SizedBox(width: 5),
               Text(
                 entry.synced ? 'Synced' : 'Saved locally',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11,
-                  color: Color(0xFF444444),
+                  color: _secondaryText,
                 ),
               ),
               const Spacer(),
@@ -812,7 +1230,7 @@ class _JournalScreenState extends State<JournalScreen> {
                     Text(
                       'Read Entry',
                       style: TextStyle(
-                        color: Color(0xFF086B8A),
+                        color: Color(0xFF38C6C7),
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
                       ),
@@ -820,7 +1238,7 @@ class _JournalScreenState extends State<JournalScreen> {
                     Icon(
                       Icons.arrow_forward,
                       size: 15,
-                      color: Color(0xFF086B8A),
+                      color: Color(0xFF38C6C7),
                     ),
                   ],
                 ),
@@ -832,44 +1250,60 @@ class _JournalScreenState extends State<JournalScreen> {
     );
   }
 
+  // ============================================================
+  // SMALL TAG
+  // ============================================================
+
   Widget _smallTag(String label) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      padding: const EdgeInsets.symmetric(
+        horizontal: 9,
+        vertical: 4,
+      ),
       decoration: BoxDecoration(
-        color: _lightBlue,
+        color: _softSurface,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Text(
         label,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 10,
           fontWeight: FontWeight.w600,
-          color: Color(0xFF075B78),
+          color: _isDark ? _turquoise : const Color(0xFF075B78),
         ),
       ),
     );
   }
 
+  // ============================================================
+  // DELETE CONFIRMATION
+  // ============================================================
+
   void _confirmDelete(_JournalEntry entry) {
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete Memory?'),
-        content: const Text(
+        backgroundColor: _surface,
+        title: Text(
+          'Delete Memory?',
+          style: TextStyle(color: _primaryText),
+        ),
+        content: Text(
           'Are you sure you want to delete this journal entry?',
+          style: TextStyle(color: _secondaryText),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
+            child: Text(
+              'Cancel',
+              style: TextStyle(color: _secondaryText),
+            ),
           ),
           TextButton(
             onPressed: () {
-              setState(() => _entries.remove(entry));
               Navigator.pop(dialogContext);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Memory deleted')),
-              );
+              _deleteEntry(entry);
             },
             child: const Text(
               'Delete',
@@ -882,7 +1316,13 @@ class _JournalScreenState extends State<JournalScreen> {
   }
 }
 
+// ============================================================
+// JOURNAL ENTRY MODEL
+// ============================================================
+
 class _JournalEntry {
+  final String id;
+  final String tripId;
   final String date;
   final String trip;
   final String title;
@@ -891,8 +1331,11 @@ class _JournalEntry {
   final String image;
   final int photos;
   final bool synced;
+  final DateTime journalDate;
 
   const _JournalEntry({
+    required this.id,
+    required this.tripId,
     required this.date,
     required this.trip,
     required this.title,
@@ -901,5 +1344,49 @@ class _JournalEntry {
     required this.image,
     required this.photos,
     required this.synced,
+    required this.journalDate,
   });
+
+  factory _JournalEntry.fromMap(Map<String, dynamic> data) {
+    final rawDate = data['journalDate'];
+
+    final DateTime journalDate = rawDate is Timestamp
+        ? rawDate.toDate()
+        : DateTime.tryParse(rawDate?.toString() ?? '') ??
+        DateTime.now();
+
+    final coverImage = data['coverImage']?.toString() ?? '';
+
+    const months = [
+      'JAN',
+      'FEB',
+      'MAR',
+      'APR',
+      'MAY',
+      'JUN',
+      'JUL',
+      'AUG',
+      'SEP',
+      'OCT',
+      'NOV',
+      'DEC',
+    ];
+
+    return _JournalEntry(
+      id: data['id']?.toString() ?? '',
+      tripId: data['tripId']?.toString() ?? '',
+      date:
+      '${journalDate.day.toString().padLeft(2, '0')} '
+          '${months[journalDate.month - 1]} '
+          '${journalDate.year}',
+      trip: data['tripName']?.toString() ?? 'Unknown Trip',
+      title: data['title']?.toString() ?? '',
+      location: data['location']?.toString() ?? '',
+      description: data['description']?.toString() ?? '',
+      image: coverImage,
+      photos: coverImage.isNotEmpty ? 1 : 0,
+      synced: true,
+      journalDate: journalDate,
+    );
+  }
 }

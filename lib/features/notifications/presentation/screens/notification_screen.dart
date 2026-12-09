@@ -1,93 +1,162 @@
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-class NotificationScreen extends StatefulWidget {
+import '../../../../app/theme/theme_provider.dart';
+import '../../../../core/services/notification_service.dart';
+import '../../data/notification_model.dart';
+
+class NotificationScreen extends ConsumerStatefulWidget {
   const NotificationScreen({super.key});
 
   @override
-  State<NotificationScreen> createState() => _NotificationScreenState();
+  ConsumerState<NotificationScreen> createState() =>
+      _NotificationScreenState();
 }
 
-class _NotificationScreenState extends State<NotificationScreen> {
+class _NotificationScreenState
+    extends ConsumerState<NotificationScreen> {
   static const Color _turquoise = Color(0xFF38C6C7);
   static const Color _teal = Color(0xFF20AFAF);
   static const Color _navy = Color(0xFF173B4A);
-  static const Color _background = Color(0xFFF7FCFC);
   static const Color _muted = Color(0xFF888888);
 
-  final List<_NotificationItem> _notifications = [
-    _NotificationItem(
-      title: 'Trip Reminder',
-      message: 'Your trip to Ella is coming up soon. Get ready for your adventure!',
-      time: '10 min ago',
-      category: 'Today',
-      icon: Icons.luggage_rounded,
-      color: const Color(0xFF38C6C7),
-    ),
-    _NotificationItem(
-      title: 'New Destination Recommendation',
-      message: 'Discover the beautiful beaches of Mirissa for your next getaway.',
-      time: '2 hours ago',
-      category: 'Today',
-      icon: Icons.explore_rounded,
-      color: const Color(0xFF41AE7E),
-    ),
-    _NotificationItem(
-      title: 'Trip Updated',
-      message: 'Your Kandy trip itinerary has been successfully updated.',
-      time: 'Yesterday',
-      category: 'Yesterday',
-      icon: Icons.event_available_rounded,
-      color: const Color(0xFF7C83D8),
-      isRead: true,
-    ),
-    _NotificationItem(
-      title: 'Journal Entry Saved',
-      message: 'Your travel memories have been saved successfully.',
-      time: 'Yesterday',
-      category: 'Yesterday',
-      icon: Icons.bookmark_rounded,
-      color: const Color(0xFFE5A34B),
-      isRead: true,
-    ),
-    _NotificationItem(
-      title: 'Welcome to Atlas!',
-      message: 'Start exploring destinations and planning your next journey.',
-      time: '3 days ago',
-      category: 'Earlier',
-      icon: Icons.waving_hand_rounded,
-      color: const Color(0xFF38A9B9),
-      isRead: true,
-    ),
-  ];
+  final NotificationService _notificationService =
+  NotificationService();
 
-  int get _unreadCount =>
-      _notifications.where((notification) => !notification.isRead).length;
+  bool get _isDarkMode => ref.read(themeProvider);
 
-  void _markAllAsRead() {
-    setState(() {
-      for (final notification in _notifications) {
-        notification.isRead = true;
-      }
-    });
-  }
+  Color get _cardBackground => _isDarkMode
+      ? const Color(0xFF1B2A32)
+      : Colors.white;
 
-  void _markAsRead(_NotificationItem notification) {
-    if (!notification.isRead) {
-      setState(() {
-        notification.isRead = true;
-      });
+  Color get _unreadBackground => _isDarkMode
+      ? const Color(0xFF203B43)
+      : const Color(0xFFEFFFFF);
+
+  Color get _primaryText => _isDarkMode
+      ? const Color(0xFFF1F5F6)
+      : _navy;
+
+  Color get _secondaryText => _isDarkMode
+      ? const Color(0xFFB0BEC5)
+      : const Color(0xFF777777);
+
+  Color get _borderColor => _isDarkMode
+      ? const Color(0xFF344750)
+      : const Color(0xFFEDF3F3);
+
+  Color get _sectionText => _isDarkMode
+      ? const Color(0xFFDCE7EA)
+      : _navy;
+
+  Future<void> _markAllAsRead() async {
+    try {
+      await _notificationService.markAllAsRead();
+    } catch (e) {
+      debugPrint('Mark all notifications as read failed: $e');
     }
   }
 
-  List<_NotificationItem> _getNotifications(String category) {
-    return _notifications
-        .where((notification) => notification.category == category)
-        .toList();
+  Future<void> _markAsRead(NotificationModel notification) async {
+    if (notification.isRead) return;
+
+    try {
+      await _notificationService.markAsRead(notification.id);
+    } catch (e) {
+      debugPrint('Mark notification as read failed: $e');
+    }
   }
 
-  Widget _buildHeader() {
+  String _getCategory(DateTime? date) {
+    if (date == null) return 'Earlier';
+
+    final now = DateTime.now();
+    final notificationDate = date.toLocal();
+
+    final today = DateTime(now.year, now.month, now.day);
+    final yesterday = today.subtract(const Duration(days: 1));
+    final dateOnly = DateTime(
+      notificationDate.year,
+      notificationDate.month,
+      notificationDate.day,
+    );
+
+    if (dateOnly == today) return 'Today';
+    if (dateOnly == yesterday) return 'Yesterday';
+
+    return 'Earlier';
+  }
+
+  String _getTime(DateTime? date) {
+    if (date == null) return 'Just now';
+
+    final difference = DateTime.now().difference(date.toLocal());
+
+    if (difference.isNegative || difference.inMinutes < 1) {
+      return 'Just now';
+    }
+
+    if (difference.inMinutes < 60) {
+      return '${difference.inMinutes} min ago';
+    }
+
+    if (difference.inHours < 24) {
+      return '${difference.inHours} hours ago';
+    }
+
+    if (difference.inDays == 1) {
+      return 'Yesterday';
+    }
+
+    return '${difference.inDays} days ago';
+  }
+
+  IconData _getNotificationIcon(String type) {
+    switch (type) {
+      case 'trip_created':
+        return Icons.luggage_rounded;
+      case 'trip_updated':
+        return Icons.event_available_rounded;
+      case 'trip_deleted':
+        return Icons.delete_outline_rounded;
+      case 'journal_created':
+        return Icons.bookmark_rounded;
+      case 'journal_updated':
+        return Icons.edit_note_rounded;
+      case 'journal_deleted':
+        return Icons.delete_outline_rounded;
+      case 'favourite_added':
+        return Icons.favorite_rounded;
+      default:
+        return Icons.notifications_rounded;
+    }
+  }
+
+  Color _getNotificationColor(String type) {
+    switch (type) {
+      case 'trip_created':
+        return const Color(0xFF38C6C7);
+      case 'trip_updated':
+        return const Color(0xFF7C83D8);
+      case 'trip_deleted':
+        return const Color(0xFFE57373);
+      case 'journal_created':
+        return const Color(0xFFE5A34B);
+      case 'journal_updated':
+        return const Color(0xFF41AE7E);
+      case 'journal_deleted':
+        return const Color(0xFFE57373);
+      case 'favourite_added':
+        return const Color(0xFFE879A5);
+      default:
+        return _teal;
+    }
+  }
+
+  Widget _buildHeader(int unreadCount) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -95,35 +164,36 @@ class _NotificationScreenState extends State<NotificationScreen> {
           children: [
             GestureDetector(
               onTap: () => context.pop(),
-              child: const Icon(
+              child: Icon(
                 Icons.arrow_back,
-                color: _navy,
+                color: _primaryText,
                 size: 23,
               ),
             ),
             const SizedBox(width: 9),
-            const Text(
-              'Notifications',
-              style: TextStyle(
-                color: Colors.black,
-                fontSize: 29,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.8,
+            Expanded(
+              child: Text(
+                'Notifications',
+                style: TextStyle(
+                  color: _primaryText,
+                  fontSize: 29,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.8,
+                ),
               ),
             ),
-            const Spacer(),
-            if (_unreadCount > 0)
+            if (unreadCount > 0)
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
                   vertical: 6,
                 ),
                 decoration: BoxDecoration(
-                  color: _turquoise.withOpacity(0.15),
+                  color: _turquoise.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
-                  '$_unreadCount New',
+                  '$unreadCount New',
                   style: const TextStyle(
                     color: _teal,
                     fontSize: 12,
@@ -134,10 +204,10 @@ class _NotificationScreenState extends State<NotificationScreen> {
           ],
         ),
         const SizedBox(height: 5),
-        const Text(
+        Text(
           'Stay updated on your travel activities',
           style: TextStyle(
-            color: Color(0xFF555555),
+            color: _secondaryText,
             fontSize: 15,
           ),
         ),
@@ -150,8 +220,8 @@ class _NotificationScreenState extends State<NotificationScreen> {
       padding: const EdgeInsets.only(bottom: 13, top: 25),
       child: Text(
         title,
-        style: const TextStyle(
-          color: _navy,
+        style: TextStyle(
+          color: _sectionText,
           fontSize: 17,
           fontWeight: FontWeight.w800,
         ),
@@ -159,7 +229,11 @@ class _NotificationScreenState extends State<NotificationScreen> {
     );
   }
 
-  Widget _buildNotificationCard(_NotificationItem notification) {
+  Widget _buildNotificationCard(
+      NotificationModel notification,
+      ) {
+    final color = _getNotificationColor(notification.type);
+
     return GestureDetector(
       onTap: () => _markAsRead(notification),
       child: Container(
@@ -167,17 +241,19 @@ class _NotificationScreenState extends State<NotificationScreen> {
         padding: const EdgeInsets.all(15),
         decoration: BoxDecoration(
           color: notification.isRead
-              ? Colors.white
-              : const Color(0xFFEFFFFF),
+              ? _cardBackground
+              : _unreadBackground,
           borderRadius: BorderRadius.circular(17),
           border: Border.all(
             color: notification.isRead
-                ? const Color(0xFFEDF3F3)
-                : _turquoise.withOpacity(0.35),
+                ? _borderColor
+                : _turquoise.withValues(alpha: 0.35),
           ),
           boxShadow: [
             BoxShadow(
-              color: _navy.withOpacity(0.035),
+              color: _navy.withValues(
+                alpha: _isDarkMode ? 0.12 : 0.035,
+              ),
               blurRadius: 10,
               offset: const Offset(0, 3),
             ),
@@ -190,12 +266,12 @@ class _NotificationScreenState extends State<NotificationScreen> {
               width: 46,
               height: 46,
               decoration: BoxDecoration(
-                color: notification.color.withOpacity(0.13),
+                color: color.withValues(alpha: 0.13),
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Icon(
-                notification.icon,
-                color: notification.color,
+                _getNotificationIcon(notification.type),
+                color: color,
                 size: 23,
               ),
             ),
@@ -210,8 +286,8 @@ class _NotificationScreenState extends State<NotificationScreen> {
                       Expanded(
                         child: Text(
                           notification.title,
-                          style: const TextStyle(
-                            color: _navy,
+                          style: TextStyle(
+                            color: _primaryText,
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
                           ),
@@ -221,7 +297,10 @@ class _NotificationScreenState extends State<NotificationScreen> {
                         Container(
                           width: 8,
                           height: 8,
-                          margin: const EdgeInsets.only(top: 5, left: 6),
+                          margin: const EdgeInsets.only(
+                            top: 5,
+                            left: 6,
+                          ),
                           decoration: const BoxDecoration(
                             color: _turquoise,
                             shape: BoxShape.circle,
@@ -232,17 +311,19 @@ class _NotificationScreenState extends State<NotificationScreen> {
                   const SizedBox(height: 6),
                   Text(
                     notification.message,
-                    style: const TextStyle(
-                      color: Color(0xFF777777),
+                    style: TextStyle(
+                      color: _secondaryText,
                       fontSize: 12,
                       height: 1.5,
                     ),
                   ),
                   const SizedBox(height: 9),
                   Text(
-                    notification.time,
-                    style: const TextStyle(
-                      color: _muted,
+                    _getTime(notification.createdAt),
+                    style: TextStyle(
+                      color: _isDarkMode
+                          ? const Color(0xFF8FA3AC)
+                          : _muted,
                       fontSize: 11,
                       fontWeight: FontWeight.w500,
                     ),
@@ -256,8 +337,16 @@ class _NotificationScreenState extends State<NotificationScreen> {
     );
   }
 
-  Widget _buildNotificationSection(String title) {
-    final items = _getNotifications(title);
+  Widget _buildNotificationSection(
+      String title,
+      List<NotificationModel> notifications,
+      ) {
+    final items = notifications
+        .where(
+          (notification) =>
+      _getCategory(notification.createdAt) == title,
+    )
+        .toList();
 
     if (items.isEmpty) return const SizedBox.shrink();
 
@@ -280,7 +369,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
               width: 90,
               height: 90,
               decoration: BoxDecoration(
-                color: _turquoise.withOpacity(0.12),
+                color: _turquoise.withValues(alpha: 0.12),
                 shape: BoxShape.circle,
               ),
               child: const Icon(
@@ -290,20 +379,20 @@ class _NotificationScreenState extends State<NotificationScreen> {
               ),
             ),
             const SizedBox(height: 20),
-            const Text(
+            Text(
               'You’re All Caught Up!',
               style: TextStyle(
-                color: _navy,
+                color: _primaryText,
                 fontSize: 18,
                 fontWeight: FontWeight.w800,
               ),
             ),
             const SizedBox(height: 8),
-            const Text(
+            Text(
               'You have no notifications at the moment.',
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: _muted,
+                color: _secondaryText,
                 fontSize: 13,
               ),
             ),
@@ -315,68 +404,109 @@ class _NotificationScreenState extends State<NotificationScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: _background,
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(35, 32, 35, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildHeader(),
+    final isDarkMode = ref.watch(themeProvider);
 
-              const SizedBox(height: 24),
-
-              if (_notifications.isEmpty)
-                _buildEmptyState()
-              else ...[
-                if (_unreadCount > 0)
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: GestureDetector(
-                      onTap: _markAllAsRead,
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 8),
-                        child: Text(
-                          'Mark all as read',
-                          style: TextStyle(
-                            color: _teal,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: isDarkMode
+            ? const Color(0xFF101C22)
+            : const Color(0xFFF7FCFC),
+        statusBarIconBrightness:
+        isDarkMode ? Brightness.light : Brightness.dark,
+        statusBarBrightness:
+        isDarkMode ? Brightness.dark : Brightness.light,
+      ),
+      child: Scaffold(
+        backgroundColor: isDarkMode
+            ? const Color(0xFF101C22)
+            : const Color(0xFFF7FCFC),
+        body: SafeArea(
+          child: StreamBuilder<List<NotificationModel>>(
+            stream: _notificationService.getNotifications(),
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Center(
+                  child: Text(
+                    'Could not load notifications.\nPlease try again.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: _secondaryText,
                     ),
                   ),
+                );
+              }
 
-                _buildNotificationSection('Today'),
-                _buildNotificationSection('Yesterday'),
-                _buildNotificationSection('Earlier'),
-              ],
-            ],
+              if (snapshot.connectionState ==
+                  ConnectionState.waiting &&
+                  !snapshot.hasData) {
+                return const Center(
+                  child: CircularProgressIndicator(
+                    color: _turquoise,
+                  ),
+                );
+              }
+
+              final notifications =
+                  snapshot.data ?? <NotificationModel>[];
+
+              final unreadCount = notifications
+                  .where((notification) => !notification.isRead)
+                  .length;
+
+              return SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(
+                  35, 32, 35, 24,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildHeader(unreadCount),
+                    const SizedBox(height: 24),
+                    if (notifications.isEmpty)
+                      _buildEmptyState()
+                    else ...[
+                      if (unreadCount > 0)
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: GestureDetector(
+                            onTap: _markAllAsRead,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 8,
+                              ),
+                              child: Text(
+                                'Mark all as read',
+                                style: TextStyle(
+                                  color: _isDarkMode
+                                      ? const Color(0xFF38C6C7)
+                                      : _teal,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      _buildNotificationSection(
+                        'Today',
+                        notifications,
+                      ),
+                      _buildNotificationSection(
+                        'Yesterday',
+                        notifications,
+                      ),
+                      _buildNotificationSection(
+                        'Earlier',
+                        notifications,
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            },
           ),
         ),
       ),
     );
   }
-}
-
-class _NotificationItem {
-  final String title;
-  final String message;
-  final String time;
-  final String category;
-  final IconData icon;
-  final Color color;
-  bool isRead;
-
-  _NotificationItem({
-    required this.title,
-    required this.message,
-    required this.time,
-    required this.category,
-    required this.icon,
-    required this.color,
-    this.isRead = false,
-  });
 }

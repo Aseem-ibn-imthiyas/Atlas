@@ -1,84 +1,404 @@
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'package:atlas/app/theme/app_colors.dart';
+import 'package:atlas/app/theme/theme_provider.dart';
 import 'package:atlas/shared/widgets/animated_navigation_bar.dart';
+import 'package:atlas/core/services/trip_service.dart';
 
-class MyTripsScreen extends StatefulWidget {
+// ============================================================
+// THEME HELPERS
+// ============================================================
+
+bool _isDarkMode(BuildContext context) {
+  return Theme.of(context).brightness == Brightness.dark;
+}
+
+Color _tripSurface(BuildContext context) {
+  return _isDarkMode(context)
+      ? const Color(0xFF1B2A32)
+      : Colors.white;
+}
+
+Color _tripPrimaryText(BuildContext context) {
+  return _isDarkMode(context)
+      ? const Color(0xFFF1F5F6)
+      : AppColors.darkNavy;
+}
+
+Color _tripSecondaryText(BuildContext context) {
+  return _isDarkMode(context)
+      ? const Color(0xFFB0BEC5)
+      : AppColors.textSecondary;
+}
+
+Color _tripBorder(BuildContext context) {
+  return _isDarkMode(context)
+      ? const Color(0xFF344750)
+      : const Color(0xFFE6EFF3);
+}
+
+Color _tripSoftSurface(BuildContext context) {
+  return _isDarkMode(context)
+      ? const Color(0xFF243943)
+      : const Color(0xFFEAF6FC);
+}
+
+// ============================================================
+// MY TRIPS SCREEN
+// ============================================================
+
+class MyTripsScreen extends ConsumerStatefulWidget {
   const MyTripsScreen({super.key});
 
   @override
-  State<MyTripsScreen> createState() => _MyTripsScreenState();
+  ConsumerState<MyTripsScreen> createState() =>
+      _MyTripsScreenState();
 }
 
-class _MyTripsScreenState extends State<MyTripsScreen> {
+class _MyTripsScreenState extends ConsumerState<MyTripsScreen> {
+  final TripService _tripService = TripService();
+
   String _selectedFilter = 'Upcoming';
 
-  static const Color _backgroundColor = Color(0xFFF7FCFC);
+  List<Map<String, dynamic>> _trips = [];
+  bool _isLoading = true;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTrips();
+  }
+
+  Future<void> _loadTrips() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final trips = await _tripService.getTrips();
+
+      if (!mounted) return;
+
+      setState(() {
+        _trips = trips;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _errorMessage = e.toString();
+        _isLoading = false;
+      });
+    }
+  }
+
+  DateTime _getDate(Map<String, dynamic> trip, String field) {
+    final value = trip[field];
+
+    if (value is Timestamp) {
+      return value.toDate();
+    }
+
+    if (value is DateTime) {
+      return value;
+    }
+
+    return DateTime.now();
+  }
+
+  String _getTripStatus(Map<String, dynamic> trip) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    final startDate = _getDate(trip, 'startDate');
+    final endDate = _getDate(trip, 'endDate');
+
+    final start = DateTime(
+      startDate.year,
+      startDate.month,
+      startDate.day,
+    );
+
+    final end = DateTime(
+      endDate.year,
+      endDate.month,
+      endDate.day,
+    );
+
+    if (today.isBefore(start)) return 'Upcoming';
+    if (today.isAfter(end)) return 'Completed';
+
+    return 'Ongoing';
+  }
+
+  List<Map<String, dynamic>> get _filteredTrips {
+    if (_selectedFilter == 'All') return _trips;
+
+    return _trips
+        .where((trip) => _getTripStatus(trip) == _selectedFilter)
+        .toList();
+  }
+
+  int _countTrips(String status) {
+    return _trips
+        .where((trip) => _getTripStatus(trip) == status)
+        .length;
+  }
+
+  Future<void> _deleteTrip(Map<String, dynamic> trip) async {
+    final tripName =
+        trip['tripName']?.toString() ?? 'this trip';
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: _tripSurface(dialogContext),
+          title: Text(
+            'Delete Trip?',
+            style: TextStyle(
+              color: _tripPrimaryText(dialogContext),
+            ),
+          ),
+          content: Text(
+            'Are you sure you want to delete $tripName?',
+            style: TextStyle(
+              color: _tripSecondaryText(dialogContext),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () =>
+                  Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () =>
+                  Navigator.pop(dialogContext, true),
+              child: const Text(
+                'Delete',
+                style: TextStyle(
+                  color: Color(0xFFE45B5B),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true) return;
+
+    try {
+      await _tripService.deleteTrip(trip['id'].toString());
+
+      if (!mounted) return;
+
+      await _loadTrips();
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Trip deleted successfully.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not delete trip: $e'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: _backgroundColor,
-      body: SafeArea(
-        bottom: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(35, 32, 35, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const TripsHeader(),
+    final isDark = ref.watch(themeProvider);
 
-              const SizedBox(height: 22),
+    final background = isDark
+        ? const Color(0xFF101C22)
+        : const Color(0xFFF7FCFC);
 
-              const TripSummaryCards(),
-
-              const SizedBox(height: 24),
-
-              TripFilterTabs(
-                onFilterChanged: (filter) {
-                  setState(() {
-                    _selectedFilter = filter;
-                  });
-                },
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: background,
+        statusBarIconBrightness:
+        isDark ? Brightness.light : Brightness.dark,
+        statusBarBrightness:
+        isDark ? Brightness.dark : Brightness.light,
+      ),
+      child: Theme(
+        data: isDark
+            ? ThemeData.dark().copyWith(
+          scaffoldBackgroundColor: background,
+          colorScheme: const ColorScheme.dark(
+            primary: Color(0xFF20AFAF),
+            surface: Color(0xFF1B2A32),
+          ),
+        )
+            : ThemeData.light(),
+        child: Scaffold(
+          backgroundColor: background,
+          body: SafeArea(
+            bottom: false,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(
+                35,
+                32,
+                35,
+                24,
               ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TripsHeader(
+                    onAddTrip: () async {
+                      await context.push('/create-trip');
 
-              const SizedBox(height: 20),
+                      if (mounted) {
+                        _loadTrips();
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 22),
+                  TripSummaryCards(
+                    upcomingCount: _countTrips('Upcoming'),
+                    ongoingCount: _countTrips('Ongoing'),
+                    completedCount: _countTrips('Completed'),
+                  ),
+                  const SizedBox(height: 24),
+                  TripFilterTabs(
+                    onFilterChanged: (filter) {
+                      setState(() {
+                        _selectedFilter = filter;
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 20),
+                  if (_isLoading)
+                    const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(35),
+                        child: CircularProgressIndicator(),
+                      ),
+                    )
+                  else if (_errorMessage != null)
+                    Center(
+                      child: Column(
+                        children: [
+                          const Icon(
+                            Icons.error_outline_rounded,
+                            color: Colors.red,
+                            size: 35,
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            'Could not load your trips.',
+                            style: TextStyle(
+                              color: _tripPrimaryText(context),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _loadTrips,
+                            child: const Text('Try Again'),
+                          ),
+                        ],
+                      ),
+                    )
+                  else if (_filteredTrips.isEmpty)
+                      Center(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 35,
+                          ),
+                          child: Column(
+                            children: [
+                              Icon(
+                                Icons.luggage_outlined,
+                                size: 42,
+                                color: _tripSecondaryText(context),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                'No $_selectedFilter trips found.',
+                                style: TextStyle(
+                                  color: _tripSecondaryText(context),
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    else
+                      ..._filteredTrips.map(
+                            (trip) => Padding(
+                          padding: const EdgeInsets.only(
+                            bottom: 14,
+                          ),
+                          child: _FirestoreTripCard(
+                            trip: trip,
+                            status: _getTripStatus(trip),
+                            onViewDetails: () {
+                              context.push(
+                                '/trip-details',
+                                extra: trip['id'].toString(),
+                              );
+                            },
+                            onDelete: () => _deleteTrip(trip),
+                            onEdit: () async {
+                              await context.push(
+                                '/edit-trip',
+                                extra: trip['id'],
+                              );
 
-              if (_selectedFilter == 'All' ||
-                  _selectedFilter == 'Upcoming') ...[
-                const ActiveJourneyCard(),
-                const SizedBox(height: 22),
-                const UpcomingAdventures(),
-                const SizedBox(height: 24),
-              ],
-
-              if (_selectedFilter == 'All' ||
-                  _selectedFilter == 'Completed') ...[
-                const PastJourneys(),
-              ],
-
-              if (_selectedFilter == 'Ongoing') ...[
-                const ActiveJourneyCard(),
-              ],
-            ],
+                              if (mounted) {
+                                _loadTrips();
+                              }
+                            },
+                          ),
+                        ),
+                      ),
+                ],
+              ),
+            ),
+          ),
+          bottomNavigationBar: const AnimatedNavigationBar(
+            selectedIndex: 2,
           ),
         ),
-      ),
-      bottomNavigationBar: const AnimatedNavigationBar(
-        selectedIndex: 2,
       ),
     );
   }
 }
 
-// -----------------------------------------------------------------------------
+// ============================================================
 // TRIPS HEADER
-// -----------------------------------------------------------------------------
+// ============================================================
 
 class TripsHeader extends StatelessWidget {
-  const TripsHeader({super.key});
+  final VoidCallback onAddTrip;
+
+  const TripsHeader({
+    super.key,
+    required this.onAddTrip,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -92,7 +412,7 @@ class TripsHeader extends StatelessWidget {
               Text(
                 'My Trips',
                 style: TextStyle(
-                  color: AppColors.darkNavy,
+                  color: _tripPrimaryText(context),
                   fontSize: 27,
                   fontWeight: FontWeight.bold,
                 ),
@@ -101,7 +421,7 @@ class TripsHeader extends StatelessWidget {
               Text(
                 'Your journeys, all in one place',
                 style: TextStyle(
-                  color: AppColors.textSecondary,
+                  color: _tripSecondaryText(context),
                   fontSize: 13,
                 ),
               ),
@@ -112,12 +432,11 @@ class TripsHeader extends StatelessWidget {
           color: AppColors.secondary,
           shape: const CircleBorder(),
           elevation: 3,
-          shadowColor: AppColors.secondary.withValues(alpha: 0.25),
+          shadowColor:
+          AppColors.secondary.withValues(alpha: 0.25),
           child: InkWell(
             customBorder: const CircleBorder(),
-            onTap: () {
-              context.push('/create-trip');
-            },
+            onTap: onAddTrip,
             child: const SizedBox(
               width: 48,
               height: 48,
@@ -134,44 +453,53 @@ class TripsHeader extends StatelessWidget {
   }
 }
 
-// -----------------------------------------------------------------------------
+// ============================================================
 // TRIP SUMMARY CARDS
-// -----------------------------------------------------------------------------
+// ============================================================
 
 class TripSummaryCards extends StatelessWidget {
-  const TripSummaryCards({super.key});
+  final int upcomingCount;
+  final int ongoingCount;
+  final int completedCount;
+
+  const TripSummaryCards({
+    super.key,
+    required this.upcomingCount,
+    required this.ongoingCount,
+    required this.completedCount,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Row(
-      children: const [
+      children: [
         Expanded(
           child: _SummaryCard(
             icon: Icons.flight_takeoff_rounded,
-            count: '2',
+            count: upcomingCount.toString(),
             label: 'Upcoming',
-            iconBackground: Color(0xFFD5EFFB),
-            iconColor: Color(0xFF267B9F),
+            iconBackground: const Color(0xFFD5EFFB),
+            iconColor: const Color(0xFF267B9F),
           ),
         ),
-        SizedBox(width: 9),
+        const SizedBox(width: 9),
         Expanded(
           child: _SummaryCard(
             icon: Icons.explore_outlined,
-            count: '1',
+            count: ongoingCount.toString(),
             label: 'Ongoing',
-            iconBackground: Color(0xFFBDF4ED),
-            iconColor: Color(0xFF159B8E),
+            iconBackground: const Color(0xFFBDF4ED),
+            iconColor: const Color(0xFF159B8E),
           ),
         ),
-        SizedBox(width: 9),
+        const SizedBox(width: 9),
         Expanded(
           child: _SummaryCard(
             icon: Icons.verified_outlined,
-            count: '4',
+            count: completedCount.toString(),
             label: 'Completed',
-            iconBackground: Color(0xFFD5EFFB),
-            iconColor: Color(0xFF267B9F),
+            iconBackground: const Color(0xFFD5EFFB),
+            iconColor: const Color(0xFF267B9F),
           ),
         ),
       ],
@@ -199,7 +527,7 @@ class _SummaryCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(11, 11, 8, 10),
       decoration: BoxDecoration(
-        color: const Color(0xFFEAF6FC),
+        color: _tripSoftSurface(context),
         borderRadius: BorderRadius.circular(17),
       ),
       child: Column(
@@ -222,7 +550,7 @@ class _SummaryCard extends StatelessWidget {
           Text(
             count,
             style: TextStyle(
-              color: AppColors.darkNavy,
+              color: _tripPrimaryText(context),
               fontSize: 24,
               fontWeight: FontWeight.bold,
               height: 1,
@@ -234,7 +562,7 @@ class _SummaryCard extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: AppColors.textSecondary,
+              color: _tripSecondaryText(context),
               fontSize: 10,
             ),
           ),
@@ -244,9 +572,9 @@ class _SummaryCard extends StatelessWidget {
   }
 }
 
-// -----------------------------------------------------------------------------
+// ============================================================
 // TRIP FILTER TABS
-// -----------------------------------------------------------------------------
+// ============================================================
 
 class TripFilterTabs extends StatefulWidget {
   final ValueChanged<String> onFilterChanged;
@@ -257,7 +585,8 @@ class TripFilterTabs extends StatefulWidget {
   });
 
   @override
-  State<TripFilterTabs> createState() => _TripFilterTabsState();
+  State<TripFilterTabs> createState() =>
+      _TripFilterTabsState();
 }
 
 class _TripFilterTabsState extends State<TripFilterTabs> {
@@ -275,7 +604,7 @@ class _TripFilterTabsState extends State<TripFilterTabs> {
     return Container(
       height: 45,
       decoration: BoxDecoration(
-        color: const Color(0xFFE7F3FA),
+        color: _tripSoftSurface(context),
         borderRadius: BorderRadius.circular(30),
       ),
       child: ListView.separated(
@@ -285,7 +614,8 @@ class _TripFilterTabsState extends State<TripFilterTabs> {
           vertical: 4,
         ),
         itemCount: _filters.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 3),
+        separatorBuilder: (_, _) =>
+        const SizedBox(width: 3),
         itemBuilder: (context, index) {
           final filter = _filters[index];
           final isSelected = _selectedFilter == filter;
@@ -300,7 +630,9 @@ class _TripFilterTabsState extends State<TripFilterTabs> {
             },
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 16,
+              ),
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: isSelected
@@ -309,17 +641,11 @@ class _TripFilterTabsState extends State<TripFilterTabs> {
                 borderRadius: BorderRadius.circular(25),
               ),
               child: Text(
-                filter == 'Upcoming'
-                    ? 'Upcoming (2)'
-                    : filter == 'Ongoing'
-                    ? 'Ongoing (1)'
-                    : filter == 'Completed'
-                    ? 'Completed (4)'
-                    : 'All',
+                filter,
                 style: TextStyle(
                   color: isSelected
                       ? Colors.white
-                      : AppColors.textSecondary,
+                      : _tripSecondaryText(context),
                   fontSize: 12,
                   fontWeight: isSelected
                       ? FontWeight.w600
@@ -334,9 +660,9 @@ class _TripFilterTabsState extends State<TripFilterTabs> {
   }
 }
 
-// -----------------------------------------------------------------------------
+// ============================================================
 // ACTIVE JOURNEY CARD
-// -----------------------------------------------------------------------------
+// ============================================================
 
 class ActiveJourneyCard extends StatelessWidget {
   const ActiveJourneyCard({super.key});
@@ -352,7 +678,7 @@ class ActiveJourneyCard extends StatelessWidget {
               child: Text(
                 'Active Journey',
                 style: TextStyle(
-                  color: AppColors.darkNavy,
+                  color: _tripPrimaryText(context),
                   fontSize: 17,
                   fontWeight: FontWeight.bold,
                 ),
@@ -378,7 +704,7 @@ class ActiveJourneyCard extends StatelessWidget {
         Text(
           'Your journey is happening right now',
           style: TextStyle(
-            color: AppColors.textSecondary,
+            color: _tripSecondaryText(context),
             fontSize: 12,
           ),
         ),
@@ -386,11 +712,11 @@ class ActiveJourneyCard extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: _tripSurface(context),
             borderRadius: BorderRadius.circular(23),
             boxShadow: [
               BoxShadow(
-                color: AppColors.darkNavy.withValues(alpha: 0.07),
+                color: Colors.black.withValues(alpha: 0.07),
                 blurRadius: 12,
                 offset: const Offset(0, 4),
               ),
@@ -438,7 +764,7 @@ class ActiveJourneyCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: AppColors.darkNavy,
+                            color: _tripPrimaryText(context),
                             fontSize: 14,
                             fontWeight: FontWeight.bold,
                           ),
@@ -456,7 +782,7 @@ class ActiveJourneyCard extends StatelessWidget {
                               child: Text(
                                 'Kandy & Central Highlands',
                                 style: TextStyle(
-                                  color: AppColors.textSecondary,
+                                  color: _tripSecondaryText(context),
                                   fontSize: 10,
                                 ),
                                 overflow: TextOverflow.ellipsis,
@@ -469,7 +795,7 @@ class ActiveJourneyCard extends StatelessWidget {
                   ),
                   Icon(
                     Icons.more_vert_rounded,
-                    color: AppColors.textSecondary,
+                    color: _tripSecondaryText(context),
                   ),
                 ],
               ),
@@ -477,25 +803,26 @@ class ActiveJourneyCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFEAF6FC),
+                  color: _tripSoftSurface(context),
                   borderRadius: BorderRadius.circular(15),
                 ),
                 child: Column(
                   children: [
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      mainAxisAlignment:
+                      MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
                           'Itinerary Milestones',
                           style: TextStyle(
-                            color: AppColors.textSecondary,
+                            color: _tripSecondaryText(context),
                             fontSize: 11,
                           ),
                         ),
                         Text(
                           '3 of 8 completed',
                           style: TextStyle(
-                            color: AppColors.darkNavy,
+                            color: _tripPrimaryText(context),
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
                           ),
@@ -520,10 +847,15 @@ class ActiveJourneyCard extends StatelessWidget {
               const SizedBox(height: 13),
               Row(
                 children: [
-                  _travellerAvatar('YOU', const Color(0xFF173B4A)),
+                  _travellerAvatar(
+                    context,
+                    'YOU',
+                    const Color(0xFF173B4A),
+                  ),
                   Transform.translate(
                     offset: const Offset(-7, 0),
                     child: _travellerAvatar(
+                      context,
                       'SL',
                       const Color(0xFF087F70),
                     ),
@@ -533,7 +865,7 @@ class ActiveJourneyCard extends StatelessWidget {
                     child: Text(
                       '+1 co-traveler',
                       style: TextStyle(
-                        color: AppColors.textSecondary,
+                        color: _tripSecondaryText(context),
                         fontSize: 10,
                       ),
                     ),
@@ -578,7 +910,11 @@ class ActiveJourneyCard extends StatelessWidget {
     );
   }
 
-  Widget _travellerAvatar(String label, Color color) {
+  Widget _travellerAvatar(
+      BuildContext context,
+      String label,
+      Color color,
+      ) {
     return Container(
       width: 30,
       height: 30,
@@ -586,7 +922,10 @@ class ActiveJourneyCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: color,
         shape: BoxShape.circle,
-        border: Border.all(color: Colors.white, width: 2),
+        border: Border.all(
+          color: _tripSurface(context),
+          width: 2,
+        ),
       ),
       child: Text(
         label,
@@ -609,9 +948,9 @@ class ActiveJourneyCard extends StatelessWidget {
   }
 }
 
-// -----------------------------------------------------------------------------
+// ============================================================
 // UPCOMING ADVENTURES
-// -----------------------------------------------------------------------------
+// ============================================================
 
 class UpcomingAdventures extends StatelessWidget {
   const UpcomingAdventures({super.key});
@@ -627,7 +966,7 @@ class UpcomingAdventures extends StatelessWidget {
               child: Text(
                 'Upcoming Adventures',
                 style: TextStyle(
-                  color: AppColors.darkNavy,
+                  color: _tripPrimaryText(context),
                   fontSize: 17,
                   fontWeight: FontWeight.bold,
                 ),
@@ -662,11 +1001,11 @@ class UpcomingAdventures extends StatelessWidget {
   Widget _buildFeaturedTrip(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: _tripSurface(context),
         borderRadius: BorderRadius.circular(21),
         boxShadow: [
           BoxShadow(
-            color: AppColors.darkNavy.withValues(alpha: 0.06),
+            color: Colors.black.withValues(alpha: 0.06),
             blurRadius: 12,
             offset: const Offset(0, 4),
           ),
@@ -736,8 +1075,8 @@ class UpcomingAdventures extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 4),
-                      Row(
-                        children: const [
+                      const Row(
+                        children: [
                           Icon(
                             Icons.location_on_outlined,
                             color: Color(0xFFBDF4E9),
@@ -776,7 +1115,7 @@ class UpcomingAdventures extends StatelessWidget {
                       child: Text(
                         '20 – 23 December 2026',
                         style: TextStyle(
-                          color: AppColors.darkNavy,
+                          color: _tripPrimaryText(context),
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                         ),
@@ -797,14 +1136,14 @@ class UpcomingAdventures extends StatelessWidget {
                   children: [
                     Icon(
                       Icons.people_outline_rounded,
-                      color: AppColors.textSecondary,
+                      color: _tripSecondaryText(context),
                       size: 16,
                     ),
                     const SizedBox(width: 5),
                     Text(
                       '2 Travellers',
                       style: TextStyle(
-                        color: AppColors.textSecondary,
+                        color: _tripSecondaryText(context),
                         fontSize: 10,
                       ),
                     ),
@@ -836,17 +1175,28 @@ class UpcomingAdventures extends StatelessWidget {
                       onViewDetails: () {
                         context.push('/trip-details');
                       },
-                      onEdit: () {
-                        context.push('/edit-trip');
-                      },
                       onDelete: () {
                         showDialog(
                           context: context,
                           builder: (dialogContext) {
                             return AlertDialog(
-                              title: const Text('Delete Trip?'),
-                              content: const Text(
-                                'Are you sure you want to delete Highlands Escape?',
+                              backgroundColor:
+                              _tripSurface(dialogContext),
+                              title: Text(
+                                'Delete Trip?',
+                                style: TextStyle(
+                                  color: _tripPrimaryText(
+                                    dialogContext,
+                                  ),
+                                ),
+                              ),
+                              content: Text(
+                                'Are you sure you want to delete Trip?',
+                                style: TextStyle(
+                                  color: _tripSecondaryText(
+                                    dialogContext,
+                                  ),
+                                ),
                               ),
                               actions: [
                                 TextButton(
@@ -892,9 +1242,9 @@ class UpcomingAdventures extends StatelessWidget {
   }
 }
 
-// -----------------------------------------------------------------------------
+// ============================================================
 // TRIP CARD MENU
-// -----------------------------------------------------------------------------
+// ============================================================
 
 class TripCardMenu extends StatelessWidget {
   final VoidCallback? onViewDetails;
@@ -918,11 +1268,11 @@ class TripCardMenu extends StatelessWidget {
         minHeight: 40,
       ),
       iconSize: 22,
-      icon: const Icon(
+      icon: Icon(
         Icons.more_vert_rounded,
-        color: Color(0xFF82949D),
+        color: _tripSecondaryText(context),
       ),
-      color: Colors.white,
+      color: _tripSurface(context),
       elevation: 6,
       shadowColor: Colors.black26,
       position: PopupMenuPosition.under,
@@ -944,18 +1294,20 @@ class TripCardMenu extends StatelessWidget {
         }
       },
       itemBuilder: (context) => [
-        const PopupMenuItem<String>(
+        PopupMenuItem<String>(
           value: 'details',
           child: _MenuItem(
             icon: Icons.visibility_outlined,
             label: 'View Details',
+            textColor: _tripPrimaryText(context),
           ),
         ),
-        const PopupMenuItem<String>(
+        PopupMenuItem<String>(
           value: 'edit',
           child: _MenuItem(
             icon: Icons.edit_outlined,
             label: 'Edit Trip',
+            textColor: _tripPrimaryText(context),
           ),
         ),
         const PopupMenuItem<String>(
@@ -975,25 +1327,27 @@ class _MenuItem extends StatelessWidget {
   final IconData icon;
   final String label;
   final bool isDestructive;
+  final Color? textColor;
 
   const _MenuItem({
     required this.icon,
     required this.label,
     this.isDestructive = false,
+    this.textColor,
   });
 
   @override
   Widget build(BuildContext context) {
     final color = isDestructive
         ? const Color(0xFFE45B5B)
-        : const Color(0xFF173B4A);
+        : (textColor ?? _tripPrimaryText(context));
 
     return Row(
       children: [
         Icon(
           icon,
           size: 18,
-          color: color,
+          color: isDestructive ? color : AppColors.secondary,
         ),
         const SizedBox(width: 10),
         Text(
@@ -1009,9 +1363,9 @@ class _MenuItem extends StatelessWidget {
   }
 }
 
-// -----------------------------------------------------------------------------
+// ============================================================
 // UPCOMING TRIP ITEM
-// -----------------------------------------------------------------------------
+// ============================================================
 
 class UpcomingTripItem extends StatelessWidget {
   final String title;
@@ -1034,14 +1388,14 @@ class UpcomingTripItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.white,
+      color: _tripSurface(context),
       borderRadius: BorderRadius.circular(17),
       child: Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(17),
           border: Border.all(
-            color: const Color(0xFFE6EFF3),
+            color: _tripBorder(context),
           ),
         ),
         child: Row(
@@ -1071,7 +1425,7 @@ class UpcomingTripItem extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: AppColors.darkNavy,
+                              color: _tripPrimaryText(context),
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
                             ),
@@ -1091,7 +1445,7 @@ class UpcomingTripItem extends StatelessWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    color: AppColors.textSecondary,
+                                    color: _tripSecondaryText(context),
                                     fontSize: 9,
                                   ),
                                 ),
@@ -1111,7 +1465,7 @@ class UpcomingTripItem extends StatelessWidget {
                                 child: Text(
                                   date,
                                   style: TextStyle(
-                                    color: AppColors.textSecondary,
+                                    color: _tripSecondaryText(context),
                                     fontSize: 9,
                                   ),
                                 ),
@@ -1156,15 +1510,14 @@ class UpcomingTripItem extends StatelessWidget {
   }
 }
 
-// -----------------------------------------------------------------------------
+// ============================================================
 // PAST JOURNEYS
-// -----------------------------------------------------------------------------
+// ============================================================
 
 class PastJourneys extends StatelessWidget {
   const PastJourneys({super.key});
 
   static const Color _primaryColor = Color(0xFF20AFAF);
-  static const Color _textColor = Color(0xFF173B4A);
 
   @override
   Widget build(BuildContext context) {
@@ -1174,18 +1527,20 @@ class PastJourneys extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text(
+            Text(
               'Past Journeys',
               style: TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.w700,
-                color: _textColor,
+                color: _tripPrimaryText(context),
               ),
             ),
             TextButton(
               onPressed: () {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('All past journeys')),
+                  const SnackBar(
+                    content: Text('All past journeys'),
+                  ),
                 );
               },
               child: const Text(
@@ -1235,19 +1590,18 @@ class _PastJourneyItem extends StatelessWidget {
     required this.rating,
   });
 
-  static const Color _textColor = Color(0xFF173B4A);
-  static const Color _mutedColor = Color(0xFF82949D);
   static const Color _primaryColor = Color(0xFF20AFAF);
+  static const Color _mutedColor = Color(0xFF82949D);
 
   @override
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: _tripSurface(context),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: const Color(0xFFEAF0F2),
+          color: _tripBorder(context),
         ),
       ),
       child: Row(
@@ -1270,10 +1624,10 @@ class _PastJourneyItem extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
-                    color: _textColor,
+                    color: _tripPrimaryText(context),
                   ),
                 ),
                 const SizedBox(height: 5),
@@ -1290,9 +1644,9 @@ class _PastJourneyItem extends StatelessWidget {
                         location,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
-                          color: _mutedColor,
+                          color: _tripSecondaryText(context),
                         ),
                       ),
                     ),
@@ -1301,9 +1655,9 @@ class _PastJourneyItem extends StatelessWidget {
                 const SizedBox(height: 5),
                 Text(
                   date,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 10,
-                    color: _mutedColor,
+                    color: _tripSecondaryText(context),
                   ),
                 ),
                 const SizedBox(height: 7),
@@ -1317,10 +1671,10 @@ class _PastJourneyItem extends StatelessWidget {
                     const SizedBox(width: 3),
                     Text(
                       rating,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
-                        color: _textColor,
+                        color: _tripPrimaryText(context),
                       ),
                     ),
                     const SizedBox(width: 5),
@@ -1337,11 +1691,273 @@ class _PastJourneyItem extends StatelessWidget {
               ],
             ),
           ),
-          const Icon(
+          Icon(
             Icons.chevron_right_rounded,
-            color: _mutedColor,
+            color: _tripSecondaryText(context),
             size: 22,
           ),
+        ],
+      ),
+    );
+  }
+}
+
+// ============================================================
+// FIRESTORE TRIP CARD
+// ============================================================
+
+class _FirestoreTripCard extends StatelessWidget {
+  final Map<String, dynamic> trip;
+  final String status;
+  final VoidCallback onViewDetails;
+  final VoidCallback onDelete;
+  final VoidCallback onEdit;
+
+  const _FirestoreTripCard({
+    required this.trip,
+    required this.status,
+    required this.onViewDetails,
+    required this.onDelete,
+    required this.onEdit,
+  });
+
+  DateTime _getDate(String field) {
+    final value = trip[field];
+
+    if (value is Timestamp) return value.toDate();
+    if (value is DateTime) return value;
+
+    return DateTime.now();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final startDate = _getDate('startDate');
+    final endDate = _getDate('endDate');
+
+    final duration = endDate.difference(startDate).inDays + 1;
+
+    final tripName =
+        trip['tripName']?.toString() ?? 'Untitled Trip';
+    final destination =
+        trip['destination']?.toString() ?? '';
+    final district =
+        trip['destinationDistrict']?.toString() ?? '';
+    final tripType =
+        trip['tripType']?.toString() ?? 'Travel';
+
+    final statusColor = status == 'Ongoing'
+        ? const Color(0xFF087F70)
+        : status == 'Completed'
+        ? const Color(0xFF267B9F)
+        : const Color(0xFF159B8E);
+
+    final coverImagePath =
+    trip['coverImage']?.toString();
+
+    final hasCoverImage = coverImagePath != null &&
+        coverImagePath.isNotEmpty &&
+        File(coverImagePath).existsSync();
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: _tripSurface(context),
+        borderRadius: BorderRadius.circular(19),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.07),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(13),
+                child: hasCoverImage
+                    ? Image.file(
+                  File(coverImagePath),
+                  width: 58,
+                  height: 58,
+                  fit: BoxFit.cover,
+                )
+                    : Container(
+                  width: 58,
+                  height: 58,
+                  color: _tripSoftSurface(context),
+                  child: Icon(
+                    Icons.landscape_outlined,
+                    color: AppColors.secondary,
+                    size: 30,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      tripName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _tripPrimaryText(context),
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.location_on_outlined,
+                          color: AppColors.secondary,
+                          size: 14,
+                        ),
+                        const SizedBox(width: 3),
+                        Expanded(
+                          child: Text(
+                            destination,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: _tripSecondaryText(context),
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'Trip options',
+                color: _tripSurface(context),
+                onSelected: (value) {
+                  switch (value) {
+                    case 'details':
+                      onViewDetails();
+                      break;
+                    case 'edit':
+                      onEdit();
+                      break;
+                    case 'delete':
+                      onDelete();
+                      break;
+                  }
+                },
+                itemBuilder: (context) => [
+                  PopupMenuItem(
+                    value: 'details',
+                    child: _MenuItem(
+                      icon: Icons.visibility_outlined,
+                      label: 'View Details',
+                      textColor: _tripPrimaryText(context),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'edit',
+                    child: _MenuItem(
+                      icon: Icons.edit_outlined,
+                      label: 'Edit Trip',
+                      textColor: _tripPrimaryText(context),
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'delete',
+                    child: _MenuItem(
+                      icon: Icons.delete_outline_rounded,
+                      label: 'Delete Trip',
+                      isDestructive: true,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 13),
+          Divider(
+            color: _tripBorder(context),
+            height: 1,
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Icon(
+                Icons.calendar_month_outlined,
+                color: AppColors.secondary,
+                size: 16,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '${DateFormat('dd MMM yyyy').format(startDate)} - '
+                      '${DateFormat('dd MMM yyyy').format(endDate)}',
+                  style: TextStyle(
+                    color: _tripPrimaryText(context),
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 9),
+          Row(
+            children: [
+              Icon(
+                Icons.category_outlined,
+                color: _tripSecondaryText(context),
+                size: 15,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '$tripType • $duration '
+                      '${duration == 1 ? 'Day' : 'Days'}',
+                  style: TextStyle(
+                    color: _tripSecondaryText(context),
+                    fontSize: 10,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(15),
+                ),
+                child: Text(
+                  status,
+                  style: TextStyle(
+                    color: statusColor,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (district.isNotEmpty) ...[
+            const SizedBox(height: 7),
+            Text(
+              district,
+              style: TextStyle(
+                color: _tripSecondaryText(context),
+                fontSize: 10,
+              ),
+            ),
+          ],
         ],
       ),
     );

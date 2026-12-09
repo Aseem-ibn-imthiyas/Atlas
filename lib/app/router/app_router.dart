@@ -1,4 +1,8 @@
 
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:atlas/features/authentication/presentation/screens/onboarding_screen.dart';
@@ -38,9 +42,82 @@ import 'package:atlas/features/settings/presentation/screens/about_atlas_screen.
 
 import 'package:atlas/features/notifications/presentation/screens/notification_screen.dart';
 
+// Missing route argument screen.
+Widget _missingArgumentScreen(String message) {
+  return Scaffold(
+    body: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          message,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 16,
+            color: Color(0xFF173B4A),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+// Refresh GoRouter whenever Firebase authentication state changes.
+class GoRouterRefreshStream extends ChangeNotifier {
+  GoRouterRefreshStream(Stream<User?> stream) {
+    _subscription = stream.listen((_) {
+      notifyListeners();
+    });
+  }
+
+  late final StreamSubscription<User?> _subscription;
+
+  @override
+  void dispose() {
+    _subscription.cancel();
+    super.dispose();
+  }
+}
+
 class AppRouter {
+  static final GoRouterRefreshStream _authRefresh =
+  GoRouterRefreshStream(
+    FirebaseAuth.instance.authStateChanges(),
+  );
+
   static final GoRouter router = GoRouter(
-    initialLocation: '/home',
+    initialLocation: '/',
+    refreshListenable: _authRefresh,
+
+    // Firebase authentication-based route protection.
+    redirect: (context, state) {
+      final user = FirebaseAuth.instance.currentUser;
+      final currentPath = state.uri.path;
+
+      final isOnboarding = currentPath == '/';
+      final isSignIn = currentPath == '/sign-in';
+      final isSignUp = currentPath == '/sign-up';
+
+      final isPasswordRecovery =
+          currentPath == '/forgot-password' ||
+              currentPath == '/check-mail';
+
+      final isPublicRoute =
+          isOnboarding ||
+              isSignIn ||
+              isSignUp ||
+              isPasswordRecovery;
+
+      if (user == null) {
+        return isPublicRoute ? null : '/sign-in';
+      }
+
+      if (isOnboarding || isSignIn || isSignUp) {
+        return '/home';
+      }
+
+      return null;
+    },
+
     routes: [
       GoRoute(
         path: '/',
@@ -71,8 +148,10 @@ class AppRouter {
         builder: (context, state) => const ExploreScreen(),
       ),
       GoRoute(
-        path: '/destination-details',
-        builder: (context, state) => const DestinationDetailsScreen(),
+        path: '/destination-details/:destinationId',
+        builder: (context, state) => DestinationDetailsScreen(
+          destinationId: state.pathParameters['destinationId']!,
+        ),
       ),
       GoRoute(
         path: '/trips',
@@ -82,30 +161,122 @@ class AppRouter {
         path: '/create-trip',
         builder: (context, state) => const CreateTripScreen(),
       ),
+
+      // EDIT TRIP
       GoRoute(
         path: '/edit-trip',
-        builder: (context, state) => const EditTripScreen(),
+        builder: (context, state) {
+          final tripId = state.extra;
+
+          if (tripId is! String || tripId.isEmpty) {
+            return _missingArgumentScreen(
+              'Trip ID is missing. Please select the trip again.',
+            );
+          }
+
+          return EditTripScreen(tripId: tripId);
+        },
       ),
+
+      // TRIP DETAILS
       GoRoute(
         path: '/trip-details',
-        builder: (context, state) => const TripDetailsScreen(),
+        builder: (context, state) {
+          final tripId = state.extra;
+
+          if (tripId is! String || tripId.isEmpty) {
+            return _missingArgumentScreen(
+              'Trip ID is missing. Please select a trip again.',
+            );
+          }
+
+          return TripDetailsScreen(tripId: tripId);
+        },
       ),
+
+      // TRIP ITINERARY
       GoRoute(
         path: '/trip-itinerary',
-        builder: (context, state) => const TripItineraryScreen(),
+        builder: (context, state) {
+          final tripId = state.extra;
+
+          if (tripId is! String || tripId.isEmpty) {
+            return _missingArgumentScreen(
+              'Trip ID is missing. Please open an itinerary from a trip.',
+            );
+          }
+
+          return TripItineraryScreen(tripId: tripId);
+        },
       ),
+
+      // ADD ACTIVITY
       GoRoute(
         path: '/add-activity',
-        builder: (context, state) => const AddActivityScreen(),
+        builder: (context, state) {
+          final data = state.extra;
+
+          if (data is! Map<String, dynamic>) {
+            return _missingArgumentScreen(
+              'Activity information is missing. Please try again.',
+            );
+          }
+
+          final tripId = data['tripId'];
+          final day = data['day'];
+
+          if (tripId is! String ||
+              tripId.isEmpty ||
+              day is! int) {
+            return _missingArgumentScreen(
+              'Invalid activity information. Please try again.',
+            );
+          }
+
+          return AddActivityScreen(
+            tripId: tripId,
+            day: day,
+          );
+        },
       ),
+
+      // VIEW ACTIVITY
       GoRoute(
-        path: '/edit-activity',
-        builder: (context, state) => const EditActivityScreen(),
+        path: '/view-activity/:activityId',
+        builder: (context, state) {
+          final activityId = state.pathParameters['activityId'];
+
+          if (activityId == null || activityId.isEmpty) {
+            return _missingArgumentScreen(
+              'Activity ID is missing. Please select the activity again.',
+            );
+          }
+
+          return ViewActivityScreen(
+            activityId: activityId,
+          );
+        },
       ),
+
+      // EDIT ACTIVITY
       GoRoute(
-        path: '/view-activity',
-        builder: (context, state) => const ViewActivityScreen(),
+        path: '/edit-activity/:activityId',
+        builder: (context, state) {
+          final activityId = state.pathParameters['activityId'];
+
+          if (activityId == null || activityId.isEmpty) {
+            return _missingArgumentScreen(
+              'Activity ID is missing. Please select the activity again.',
+            );
+          }
+
+          return EditActivityScreen(
+            activityId: activityId,
+          );
+        },
       ),
+
+      // JOURNAL
       GoRoute(
         path: '/journal',
         builder: (context, state) => const JournalScreen(),
@@ -115,17 +286,25 @@ class AppRouter {
         builder: (context, state) => const CreateJournalEntryScreen(),
       ),
       GoRoute(
-        path: '/edit-journal-entry',
-        builder: (context, state) => const EditJournalEntryScreen(),
+        path: '/edit-journal-entry/:journalId',
+        builder: (context, state) => EditJournalEntryScreen(
+          journalId: state.pathParameters['journalId']!,
+        ),
       ),
       GoRoute(
-        path: '/journal-entry-details',
-        builder: (context, state) => const ViewJournalEntryScreen(),
+        path: '/journal-entry-details/:journalId',
+        builder: (context, state) => ViewJournalEntryScreen(
+          journalId: state.pathParameters['journalId']!,
+        ),
       ),
+
+      // SAVED PLACES
       GoRoute(
         path: '/saved-places',
         builder: (context, state) => const SavedPlacesScreen(),
       ),
+
+      // SETTINGS
       GoRoute(
         path: '/settings',
         builder: (context, state) => const SettingsScreen(),
@@ -150,6 +329,8 @@ class AppRouter {
         path: '/about',
         builder: (context, state) => const AboutAtlasScreen(),
       ),
+
+      // NOTIFICATIONS
       GoRoute(
         path: '/notifications',
         builder: (context, state) => const NotificationScreen(),

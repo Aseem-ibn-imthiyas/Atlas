@@ -1,9 +1,19 @@
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:atlas/core/services/activity_service.dart';
+import 'package:atlas/core/services/trip_service.dart';
+
 
 class AddActivityScreen extends StatefulWidget {
-  const AddActivityScreen({super.key});
+  final String tripId;
+  final int day;
+
+  const AddActivityScreen({
+    super.key,
+    required this.tripId,
+    required this.day,
+  });
 
   @override
   State<AddActivityScreen> createState() => _AddActivityScreenState();
@@ -12,8 +22,41 @@ class AddActivityScreen extends StatefulWidget {
 class _AddActivityScreenState extends State<AddActivityScreen> {
   static const Color _primary = Color(0xFF006F63);
   static const Color _navy = Color(0xFF102D38);
-  static const Color _muted = Color(0xFF82949D);
   static const Color _softBlue = Color(0xFFE2F2FC);
+
+
+  final TripService _tripService = TripService();
+
+  String _tripName = 'Loading trip...';
+  bool _isLoadingTrip = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTrip();
+  }
+
+  Future<void> _loadTrip() async {
+    try {
+      final trip = await _tripService.getTrip(widget.tripId);
+
+      if (!mounted) return;
+
+      setState(() {
+        _tripName = trip?['tripName']?.toString() ?? 'Trip not found';
+        _isLoadingTrip = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _tripName = 'Unable to load trip';
+        _isLoadingTrip = false;
+      });
+    }
+  }
+
+
 
   final TextEditingController _nameController =
   TextEditingController(text: 'Ella Adventure');
@@ -100,10 +143,10 @@ class _AddActivityScreenState extends State<AddActivityScreen> {
     final minute = time.minute.toString().padLeft(2, '0');
     final period = time.period == DayPeriod.am ? 'AM' : 'PM';
 
-    return '$hour:${minute} $period';
+    return '$hour:$minute $period';
   }
 
-  void _addActivity() {
+  Future<void> _addActivity() async {
     if (_nameController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -113,64 +156,70 @@ class _AddActivityScreenState extends State<AddActivityScreen> {
       return;
     }
 
+    final cost = double.tryParse(_costController.text.trim());
+
+    if (cost == null || cost < 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please enter a valid activity cost.'),
+        ),
+      );
+      return;
+    }
+
+    final startMinutes = _startTime.hour * 60 + _startTime.minute;
+    final endMinutes = _endTime.hour * 60 + _endTime.minute;
+
+    if (endMinutes <= startMinutes) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('End time must be later than start time.'),
+        ),
+      );
+      return;
+    }
+
     setState(() => _isAdding = true);
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          '${_nameController.text.trim()} added to your itinerary.',
-        ),
-        backgroundColor: _primary,
-      ),
-    );
+    try {
+      await ActivityService().addActivity(
+        tripId: widget.tripId,
+        day: widget.day,
+        name: _nameController.text,
+        category: _selectedCategory,
+        location: _locationController.text,
+        startTime: _formatTime(_startTime),
+        endTime: _formatTime(_endTime),
+        description: _descriptionController.text,
+        cost: cost,
+      );
 
-    context.pop();
-  }
+      if (!mounted) return;
 
-  void _changeTrip() {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(24),
-        ),
-      ),
-      builder: (context) {
-        return Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Change Trip',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: _navy,
-                ),
-              ),
-              const SizedBox(height: 16),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(
-                  Icons.landscape_rounded,
-                  color: _primary,
-                ),
-                title: const Text('Ella Adventure'),
-                subtitle: const Text('12–15 December 2026'),
-                trailing: const Icon(
-                  Icons.check_circle,
-                  color: _primary,
-                ),
-                onTap: () => Navigator.pop(context),
-              ),
-            ],
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${_nameController.text.trim()} added to your itinerary.',
           ),
-        );
-      },
-    );
+          backgroundColor: _primary,
+        ),
+      );
+
+      context.pop(true);
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to add activity: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isAdding = false);
+      }
+    }
   }
 
   @override
@@ -185,8 +234,6 @@ class _AddActivityScreenState extends State<AddActivityScreen> {
             children: [
               _buildHeader(),
               const SizedBox(height: 32),
-              _buildDestinationImage(),
-              const SizedBox(height: 30),
               _buildTripCard(),
               const SizedBox(height: 42),
               _buildActivityName(),
@@ -194,8 +241,6 @@ class _AddActivityScreenState extends State<AddActivityScreen> {
               _buildCategorySelector(),
               const SizedBox(height: 29),
               _buildLocation(),
-              const SizedBox(height: 9),
-              const _LocationMapPreview(),
               const SizedBox(height: 29),
               _buildSchedule(),
               const SizedBox(height: 29),
@@ -249,109 +294,6 @@ class _AddActivityScreenState extends State<AddActivityScreen> {
     );
   }
 
-  Widget _buildDestinationImage() {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(17),
-      child: SizedBox(
-        width: double.infinity,
-        height: 176,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Image.asset(
-              'assets/images/Elle.png',
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) {
-                return Container(
-                  color: const Color(0xFFD5E6DF),
-                  child: const Icon(
-                    Icons.landscape_rounded,
-                    size: 65,
-                    color: _primary,
-                  ),
-                );
-              },
-            ),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.transparent,
-                    Colors.black.withValues(alpha: 0.65),
-                  ],
-                ),
-              ),
-            ),
-            Positioned(
-              left: 13,
-              right: 12,
-              bottom: 14,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'CENTRAL HIGHLANDS',
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: Colors.white70,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                        SizedBox(height: 2),
-                        Text(
-                          'Ella, Badulla District',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xAA344B4B),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: const Row(
-                      children: [
-                        Icon(
-                          Icons.cloud_outlined,
-                          size: 13,
-                          color: Colors.white,
-                        ),
-                        SizedBox(width: 4),
-                        Text(
-                          '23°C · Clear Sky',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildTripCard() {
     return Container(
       width: double.infinity,
@@ -370,91 +312,52 @@ class _AddActivityScreenState extends State<AddActivityScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'ADDING TO TRIP',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: _primary,
-                    letterSpacing: 1,
-                  ),
-                ),
-              ),
-              TextButton(
-                onPressed: _changeTrip,
-                style: TextButton.styleFrom(
-                  backgroundColor: const Color(0xFFEAF6FD),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 5,
-                  ),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: const Row(
-                  children: [
-                    Icon(
-                      Icons.swap_horiz_rounded,
-                      size: 15,
-                      color: Color(0xFF247D9B),
-                    ),
-                    SizedBox(width: 3),
-                    Text(
-                      'Change',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Color(0xFF247D9B),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 2),
           const Text(
-            'Ella Adventure',
+            'ADDING TO TRIP',
             style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              color: _primary,
+              letterSpacing: 1,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _tripName,
+            style: const TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w700,
               color: _navy,
             ),
           ),
           const SizedBox(height: 8),
-          const Row(
+          Row(
             children: [
-              Icon(
+              const Icon(
                 Icons.calendar_month_rounded,
                 size: 16,
                 color: _primary,
               ),
-              SizedBox(width: 5),
+              const SizedBox(width: 5),
               Text(
-                'Day 1 – Arrival in Ella',
-                style: TextStyle(
+                'Day ${widget.day}',
+                style: const TextStyle(
                   fontSize: 12,
                   color: _navy,
                   fontWeight: FontWeight.w500,
                 ),
               ),
-              SizedBox(width: 8),
-              Text(
-                '•',
-                style: TextStyle(color: Colors.grey),
-              ),
-              SizedBox(width: 5),
-              Expanded(
-                child: Text(
-                  'Sat, 12 Dec 2026',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: Color(0xFF64727A),
+              if (_isLoadingTrip) ...[
+                const SizedBox(width: 8),
+                const SizedBox(
+                  width: 12,
+                  height: 12,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 1.5,
+                    color: _primary,
                   ),
                 ),
-              ),
+              ],
             ],
           ),
         ],
@@ -502,7 +405,7 @@ class _AddActivityScreenState extends State<AddActivityScreen> {
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: _categories.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 9),
+            separatorBuilder: (_, _) => const SizedBox(width: 9),
             itemBuilder: (context, index) {
               final category = _categories[index];
               final selected = category == _selectedCategory;
@@ -984,178 +887,4 @@ class _AddActivityScreenState extends State<AddActivityScreen> {
       ),
     );
   }
-}
-
-class _LocationMapPreview extends StatelessWidget {
-  const _LocationMapPreview();
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: SizedBox(
-        width: double.infinity,
-        height: 96,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            CustomPaint(
-              size: const Size(double.infinity, 96),
-              painter: _MapPatternPainter(),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 11,
-                vertical: 7,
-              ),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.96),
-                borderRadius: BorderRadius.circular(22),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.12),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.location_on_outlined,
-                    color: Color(0xFFB74B4B),
-                    size: 16,
-                  ),
-                  SizedBox(width: 4),
-                  Text(
-                    'Nine Arch Bridge',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF173B4A),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _MapPatternPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final background = Paint()..color = const Color(0xFFD9E9D9);
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, size.width, size.height),
-      background,
-    );
-
-    final green = Paint()
-      ..color = const Color(0xFFBBD8C2)
-      ..style = PaintingStyle.fill;
-
-    final road = Paint()
-      ..color = const Color(0xFFF5F0D9)
-      ..strokeWidth = 5
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-
-    final thinRoad = Paint()
-      ..color = const Color(0xFFB5C9B5)
-      ..strokeWidth = 1.5
-      ..style = PaintingStyle.stroke;
-
-    canvas.drawCircle(
-      Offset(size.width * 0.12, size.height * 0.2),
-      43,
-      green,
-    );
-
-    canvas.drawCircle(
-      Offset(size.width * 0.87, size.height * 0.8),
-      55,
-      green,
-    );
-
-    final path1 = Path()
-      ..moveTo(-10, size.height * 0.75)
-      ..quadraticBezierTo(
-        size.width * 0.35,
-        size.height * 0.15,
-        size.width * 0.62,
-        size.height * 0.52,
-      )
-      ..quadraticBezierTo(
-        size.width * 0.83,
-        size.height * 0.85,
-        size.width + 10,
-        size.height * 0.2,
-      );
-
-    final path2 = Path()
-      ..moveTo(size.width * 0.25, -10)
-      ..quadraticBezierTo(
-        size.width * 0.45,
-        size.height * 0.5,
-        size.width * 0.25,
-        size.height + 10,
-      );
-
-    final path3 = Path()
-      ..moveTo(size.width * 0.72, -10)
-      ..quadraticBezierTo(
-        size.width * 0.55,
-        size.height * 0.4,
-        size.width * 0.92,
-        size.height + 10,
-      );
-
-    canvas.drawPath(path1, road);
-    canvas.drawPath(path2, thinRoad);
-    canvas.drawPath(path3, thinRoad);
-
-    final riverPaint = Paint()
-      ..color = const Color(0xFF9BC9D2)
-      ..strokeWidth = 2
-      ..style = PaintingStyle.stroke;
-
-    final river = Path()
-      ..moveTo(0, size.height * 0.15)
-      ..cubicTo(
-        size.width * 0.3,
-        size.height * 0.4,
-        size.width * 0.55,
-        size.height * 0.05,
-        size.width,
-        size.height * 0.55,
-      );
-
-    canvas.drawPath(river, riverPaint);
-
-    final smallRoad = Paint()
-      ..color = const Color(0xFFD0C9A9)
-      ..strokeWidth = 1
-      ..style = PaintingStyle.stroke;
-
-    for (int i = 0; i < 4; i++) {
-      final path = Path()
-        ..moveTo(0, size.height * (0.15 + i * 0.2))
-        ..quadraticBezierTo(
-          size.width * 0.5,
-          size.height * (0.35 + i * 0.08),
-          size.width,
-          size.height * (0.1 + i * 0.18),
-        );
-
-      canvas.drawPath(path, smallRoad);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

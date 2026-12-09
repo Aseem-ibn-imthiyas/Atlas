@@ -61,3 +61,6 @@ app.*.map.json
 android/key.properties
 android/app/*.jks
 android/app/*.keystore
+
+firebase-seed/serviceAccountKey.json
+firebase-seed/node_modules/

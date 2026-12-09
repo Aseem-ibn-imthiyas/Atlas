@@ -1,9 +1,18 @@
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'dart:io';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:atlas/core/services/journal_service.dart';
+import 'package:atlas/core/services/trip_service.dart';
 
 class ViewJournalEntryScreen extends StatefulWidget {
-  const ViewJournalEntryScreen({super.key});
+  final String journalId;
+
+  const ViewJournalEntryScreen({
+    super.key,
+    required this.journalId,
+  });
 
   @override
   State<ViewJournalEntryScreen> createState() =>
@@ -14,37 +23,113 @@ class _ViewJournalEntryScreenState extends State<ViewJournalEntryScreen> {
   static const Color _navy = Color(0xFF173B4A);
   static const Color _teal = Color(0xFF087F70);
   static const Color _turquoise = Color(0xFF38C6C7);
-  static const Color _lightBlue = Color(0xFFEAF6FD);
-  static const Color _muted = Color(0xFF82949D);
 
-  final List<String> _photos = [
-    'assets/images/Elle.png',
-    'assets/images/Journal_Entry.png',
-    'assets/images/Nuwareliya.png',
-    'assets/images/Sigiriya.png',
-  ];
+  final JournalService _journalService = JournalService();
+  final TripService _tripService = TripService();
 
-  final List<String> _tags = [
-    'Nature',
-    'Adventure',
-    'Culture',
-    'Memories',
-  ];
+  bool _isLoading = true;
+  String? _loadError;
 
-  void _openPhotoViewer(int index) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => _PhotoViewerScreen(
-          photos: _photos,
-          initialIndex: index,
-        ),
-      ),
-    );
+  Map<String, dynamic>? _journal;
+  Map<String, dynamic>? _linkedTrip;
+
+  List<String> _tags = [];
+
+  String _weekdayName(int weekday) {
+    const days = [
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
+    ];
+
+    return days[weekday - 1];
+  }
+
+  String _monthName(int month) {
+    const months = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
+
+    return months[month - 1];
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadJournalEntry();
+  }
+
+  Future<void> _loadJournalEntry() async {
+    try {
+      final journal = await _journalService.getJournalEntry(
+        widget.journalId,
+      );
+
+      if (journal == null) {
+        throw Exception('Journal entry not found.');
+      }
+
+      final tripId = journal['tripId']?.toString();
+
+      Map<String, dynamic>? linkedTrip;
+
+      if (tripId != null && tripId.isNotEmpty) {
+        final trips = await _tripService.getTrips();
+
+        for (final trip in trips) {
+          if (trip['id'] == tripId) {
+            linkedTrip = trip;
+            break;
+          }
+        }
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        _journal = journal;
+        _linkedTrip = linkedTrip;
+        _tags = List<String>.from(journal['tags'] ?? []);
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _loadError = e.toString();
+        _isLoading = false;
+      });
+    }
   }
 
   void _openLinkedTrip() {
-    context.push('/trip-details');
+    final tripId = _linkedTrip?['id']?.toString();
+
+    if (tripId == null || tripId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Linked trip is unavailable.'),
+        ),
+      );
+      return;
+    }
+
+    context.push('/trip-details', extra: tripId);
   }
 
   @override
@@ -52,7 +137,22 @@ class _ViewJournalEntryScreenState extends State<ViewJournalEntryScreen> {
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
-        child: SingleChildScrollView(
+        child: _isLoading
+            ? const Center(
+          child: CircularProgressIndicator(color: _teal),
+        )
+            : _loadError != null
+            ? Center(
+          child: Padding(
+            padding: const EdgeInsets.all(25),
+            child: Text(
+              'Unable to load journal entry.\n$_loadError',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: _navy),
+            ),
+          ),
+        )
+            : SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(35, 20, 35, 30),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -66,8 +166,6 @@ class _ViewJournalEntryScreenState extends State<ViewJournalEntryScreen> {
               _buildLinkedTrip(),
               const SizedBox(height: 45),
               _buildTravelStory(),
-              const SizedBox(height: 28),
-              _buildAttachedPhotos(),
               const SizedBox(height: 25),
               _buildTags(),
             ],
@@ -116,13 +214,29 @@ class _ViewJournalEntryScreenState extends State<ViewJournalEntryScreen> {
   }
 
   Widget _buildCoverImage() {
+    final coverImage = _journal?['coverImage']?.toString() ?? '';
+
+    ImageProvider backgroundImage;
+
+    if (coverImage.isEmpty) {
+      backgroundImage = const AssetImage('assets/images/Nuwareliya.png');
+    } else if (coverImage.startsWith('assets/')) {
+      backgroundImage = AssetImage(coverImage);
+    } else {
+      backgroundImage = File(coverImage).existsSync()
+          ? FileImage(File(coverImage))
+          : const AssetImage('assets/images/Nuwareliya.png');
+    }
+
+    final location = _journal?['location']?.toString().trim() ?? '';
+
     return Container(
       height: 176,
       width: double.infinity,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(17),
-        image: const DecorationImage(
-          image: AssetImage('assets/images/Nuwareliya.png'),
+        image: DecorationImage(
+          image: backgroundImage,
           fit: BoxFit.cover,
         ),
       ),
@@ -144,7 +258,7 @@ class _ViewJournalEntryScreenState extends State<ViewJournalEntryScreen> {
           children: [
             const Spacer(),
             const Text(
-              'CENTRAL HIGHLANDS',
+              'TRAVEL JOURNAL',
               style: TextStyle(
                 color: Colors.white70,
                 fontSize: 10,
@@ -154,14 +268,16 @@ class _ViewJournalEntryScreenState extends State<ViewJournalEntryScreen> {
             ),
             Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'Ella, Badulla District',
-                    style: TextStyle(
+                    location.isNotEmpty ? location : 'Travel Memory',
+                    style: const TextStyle(
                       color: Colors.white,
                       fontSize: 14,
                       fontWeight: FontWeight.w800,
                     ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 Container(
@@ -200,6 +316,24 @@ class _ViewJournalEntryScreenState extends State<ViewJournalEntryScreen> {
   }
 
   Widget _buildJournalInformation() {
+    final journal = _journal ?? {};
+
+    final title = journal['title']?.toString() ?? 'Untitled Journal';
+
+    final journalDate = journal['journalDate'] is Timestamp
+        ? (journal['journalDate'] as Timestamp).toDate()
+        : DateTime.now();
+
+    final formattedDate =
+        '${_weekdayName(journalDate.weekday)}, '
+        '${journalDate.day} ${_monthName(journalDate.month)} '
+        '${journalDate.year}';
+
+    final location = journal['location']?.toString().trim() ?? '';
+
+    final tags = List<String>.from(journal['tags'] ?? []);
+    final category = tags.isNotEmpty ? tags.first.toUpperCase() : 'TRAVEL DIARY';
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(16, 20, 16, 22),
@@ -228,9 +362,9 @@ class _ViewJournalEntryScreenState extends State<ViewJournalEntryScreen> {
                   color: const Color(0xFF79E8D9),
                   borderRadius: BorderRadius.circular(20),
                 ),
-                child: const Text(
-                  'HIGHLAND DIARY',
-                  style: TextStyle(
+                child: Text(
+                  category,
+                  style: const TextStyle(
                     color: _teal,
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
@@ -249,9 +383,9 @@ class _ViewJournalEntryScreenState extends State<ViewJournalEntryScreen> {
             ],
           ),
           const SizedBox(height: 13),
-          const Text(
-            'A Beautiful Morning\nin Ella',
-            style: TextStyle(
+          Text(
+            title,
+            style: const TextStyle(
               color: Colors.black,
               fontSize: 28,
               height: 1.15,
@@ -262,13 +396,15 @@ class _ViewJournalEntryScreenState extends State<ViewJournalEntryScreen> {
           const SizedBox(height: 17),
           _informationRow(
             Icons.calendar_today_outlined,
-            'Saturday, 12 December 2026',
+            formattedDate,
           ),
-          const SizedBox(height: 9),
-          _informationRow(
-            Icons.location_on_outlined,
-            'Nine Arch Bridge, Ella, Sri Lanka',
-          ),
+          if (location.isNotEmpty) ...[
+            const SizedBox(height: 9),
+            _informationRow(
+              Icons.location_on_outlined,
+              location,
+            ),
+          ],
         ],
       ),
     );
@@ -294,6 +430,77 @@ class _ViewJournalEntryScreenState extends State<ViewJournalEntryScreen> {
   }
 
   Widget _buildLinkedTrip() {
+    final trip = _linkedTrip;
+
+    if (trip == null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(left: 4),
+            child: Text(
+              'LINKED TRIP',
+              style: TextStyle(
+                color: Color(0xFF555555),
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: const Text(
+              'No linked trip available.',
+              style: TextStyle(
+                color: Color(0xFF666666),
+                fontSize: 12,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final tripName = trip['tripName']?.toString() ?? 'Untitled Trip';
+
+    final startDate = trip['startDate'] is Timestamp
+        ? (trip['startDate'] as Timestamp).toDate()
+        : DateTime.tryParse(trip['startDate']?.toString() ?? '');
+
+    final endDate = trip['endDate'] is Timestamp
+        ? (trip['endDate'] as Timestamp).toDate()
+        : DateTime.tryParse(trip['endDate']?.toString() ?? '');
+
+    String dateRange = 'Dates not available';
+
+    if (startDate != null && endDate != null) {
+      dateRange =
+      '${startDate.day} ${_monthName(startDate.month).substring(0, 3)}'
+          ' – ${endDate.day} ${_monthName(endDate.month).substring(0, 3)}'
+          ' ${endDate.year}';
+    }
+
+    final coverImage = trip['coverImage']?.toString() ?? '';
+
+    ImageProvider tripImage;
+
+    if (coverImage.isEmpty) {
+      tripImage = const AssetImage('assets/images/Nuwaraeliya.png');
+    } else if (coverImage.startsWith('assets/')) {
+      tripImage = AssetImage(coverImage);
+    } else {
+      tripImage = File(coverImage).existsSync()
+          ? FileImage(File(coverImage))
+          : const AssetImage('assets/images/Nuwaraeliya.png');
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -326,30 +533,32 @@ class _ViewJournalEntryScreenState extends State<ViewJournalEntryScreen> {
             children: [
               ClipRRect(
                 borderRadius: BorderRadius.circular(9),
-                child: Image.asset(
-                  'assets/images/Nuwaraeliya.png',
+                child: Image(
+                  image: tripImage,
                   width: 51,
                   height: 51,
                   fit: BoxFit.cover,
                 ),
               ),
               const SizedBox(width: 12),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Ella Adventure',
-                      style: TextStyle(
+                      tripName,
+                      style: const TextStyle(
                         color: _navy,
                         fontSize: 14,
                         fontWeight: FontWeight.w800,
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    SizedBox(height: 3),
+                    const SizedBox(height: 3),
                     Text(
-                      '12 Dec – 15 Dec 2026 · Day 1',
-                      style: TextStyle(
+                      dateRange,
+                      style: const TextStyle(
                         color: Color(0xFF666666),
                         fontSize: 11,
                       ),
@@ -385,6 +594,9 @@ class _ViewJournalEntryScreenState extends State<ViewJournalEntryScreen> {
   }
 
   Widget _buildTravelStory() {
+    final description =
+        _journal?['description']?.toString().trim() ?? '';
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(17, 20, 17, 22),
@@ -421,11 +633,11 @@ class _ViewJournalEntryScreenState extends State<ViewJournalEntryScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          const Text(
-            'The morning started with fresh mountain air and an ethereal mist rising over the surrounding tea plantations. We woke up before sunrise to hike along the scenic hillside trails toward the iconic Nine Arch Bridge.\n\n'
-                'Around 8:30 AM, the famous blue highland train slowly made its way across the colonial viaduct, its whistle echoing through the lush valley while local tea pluckers began their day in the emerald terraces below.\n\n'
-                'Standing amidst the verdant slopes with a warm flask of Ceylon tea, watching the train disappear into the mountain tunnel was undoubtedly one of the most memorable and serene moments of our journey through Sri Lanka\'s central highlands.',
-            style: TextStyle(
+          Text(
+            description.isNotEmpty
+                ? description
+                : 'No travel story added yet.',
+            style: const TextStyle(
               color: _navy,
               fontSize: 14,
               height: 1.58,
@@ -436,118 +648,11 @@ class _ViewJournalEntryScreenState extends State<ViewJournalEntryScreen> {
     );
   }
 
-  Widget _buildAttachedPhotos() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Text(
-              'Attached Photos',
-              style: TextStyle(
-                color: _navy,
-                fontSize: 14,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            const SizedBox(width: 9),
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 8,
-                vertical: 3,
-              ),
-              decoration: BoxDecoration(
-                color: _lightBlue,
-                borderRadius: BorderRadius.circular(15),
-              ),
-              child: Text(
-                '${_photos.length}',
-                style: const TextStyle(
-                  color: _teal,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: _photos.length,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            crossAxisSpacing: 9,
-            mainAxisSpacing: 9,
-            childAspectRatio: 1.18,
-          ),
-          itemBuilder: (context, index) {
-            return GestureDetector(
-              onTap: () => _openPhotoViewer(index),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(15),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Image.asset(
-                      _photos[index],
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) {
-                        return Container(
-                          color: _lightBlue,
-                          child: const Icon(
-                            Icons.image_outlined,
-                            color: _teal,
-                            size: 30,
-                          ),
-                        );
-                      },
-                    ),
-                    if (index == 3)
-                      Container(
-                        color: Colors.black.withValues(alpha: 0.35),
-                        child: const Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.photo_library_outlined,
-                              color: Colors.white,
-                              size: 23,
-                            ),
-                            SizedBox(height: 4),
-                            Text(
-                              'Tap to expand',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-        const SizedBox(height: 11),
-        const Center(
-          child: Text(
-            '↪  Tap photo to open full-screen viewer · 1 of 4',
-            style: TextStyle(
-              color: Color(0xFF666666),
-              fontSize: 11,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _buildTags() {
+    if (_tags.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

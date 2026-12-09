@@ -1,6 +1,11 @@
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:atlas/core/services/trip_service.dart';
+import 'package:go_router/go_router.dart';
+import 'dart:io';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 
 // -----------------------------------------------------------------------------
 // CREATE TRIP SCREEN
@@ -31,9 +36,26 @@ class _CreateTripScreenState extends State<CreateTripScreen> {
     'Remember to bring comfortable shoes, rain jacket, and camera.',
   );
 
+  final TripService _tripService = TripService();
+
+  String? _createdTripId;
+
+  DateTime _startDate = DateTime(2026, 12, 12);
+  DateTime _endDate = DateTime(2026, 12, 15);
+
   String _selectedTripType = 'Adventure';
   String _selectedTraveller = 'Partner';
-  final String _selectedDestination = 'Ella';
+  final TextEditingController _destinationNameController =
+  TextEditingController(text: 'Ella');
+
+  final TextEditingController _destinationLocationController =
+  TextEditingController(
+    text: 'Badulla District, Sri Lanka',
+  );
+
+  String? _coverImagePath;
+
+  final ImagePicker _imagePicker = ImagePicker();
 
   bool _isSaving = false;
   bool _isSaved = false;
@@ -44,6 +66,8 @@ class _CreateTripScreenState extends State<CreateTripScreen> {
     _descriptionController.dispose();
     _notesController.dispose();
     super.dispose();
+    _destinationNameController.dispose();
+    _destinationLocationController.dispose();
   }
 
   void _showMessage(String message) {
@@ -55,21 +79,64 @@ class _CreateTripScreenState extends State<CreateTripScreen> {
     );
   }
 
-  void _saveTrip() {
+  Future<void> _saveTrip() async {
     if (_tripNameController.text.trim().isEmpty) {
       _showMessage('Please enter a trip name.');
       return;
     }
 
-    setState(() {
-      _isSaved = !_isSaved;
-    });
+    if (_destinationNameController.text.trim().isEmpty) {
+      _showMessage('Please enter a destination name.');
+      return;
+    }
 
-    _showMessage(
-      _isSaved
+    if (_destinationLocationController.text.trim().isEmpty) {
+      _showMessage('Please enter a destination location.');
+      return;
+    }
+
+    if (_isSaving) return;
+
+    setState(() => _isSaving = true);
+
+    try {
+      if (_createdTripId == null) {
+        _createdTripId = await _tripService.createTrip(
+          tripName: _tripNameController.text,
+          destination: _destinationNameController.text.trim(),
+          destinationDistrict: _destinationLocationController.text.trim(),
+          coverImage: _coverImagePath ?? '',
+          startDate: _startDate,
+          endDate: _endDate,
+          description: _descriptionController.text,
+          tripType: _selectedTripType,
+          travellingWith: _selectedTraveller,
+          notes: _notesController.text,
+          isSaved: true,
+        );
+      } else {
+        await _tripService.toggleSavedTrip(
+          tripId: _createdTripId!,
+          isSaved: !_isSaved,
+        );
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        _isSaved = !_isSaved;
+        _isSaving = false;
+      });
+
+      _showMessage(_isSaved
           ? 'Trip saved successfully.'
-          : 'Trip removed from saved.',
-    );
+          : 'Trip removed from saved.');
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() => _isSaving = false);
+      _showMessage('Unable to save trip. Please try again.');
+    }
   }
 
   Future<void> _addTrip() async {
@@ -80,25 +147,70 @@ class _CreateTripScreenState extends State<CreateTripScreen> {
 
     if (_isSaving) return;
 
-    setState(() {
-      _isSaving = true;
-    });
+    setState(() => _isSaving = true);
 
-    await Future.delayed(const Duration(milliseconds: 500));
+    try {
+      _createdTripId ??= await _tripService.createTrip(
+        tripName: _tripNameController.text,
+        destination: _destinationNameController.text.trim(),
+        destinationDistrict: _destinationLocationController.text.trim(),
+        coverImage: _coverImagePath ?? '',
+        startDate: _startDate,
+        endDate: _endDate,
+        description: _descriptionController.text,
+        tripType: _selectedTripType,
+        travellingWith: _selectedTraveller,
+        notes: _notesController.text,
+        isSaved: _isSaved,
+      );
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    setState(() {
-      _isSaving = false;
-    });
+      setState(() => _isSaving = false);
 
-    _showMessage(
-      '$_selectedTripType trip with $_selectedTraveller added successfully.',
-    );
+      _showMessage(
+        '$_selectedTripType trip with $_selectedTraveller added successfully.',
+      );
+
+      context.pop();
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() => _isSaving = false);
+      _showMessage('Unable to add trip. Please try again.');
+    }
   }
 
-  void _chooseDestination() {
-    _showMessage('Destination selection coming soon.');
+  Future<void> _chooseCoverImage() async {
+    try {
+      final XFile? image = await _imagePicker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+      );
+
+      if (image == null) return;
+
+      final directory = await getApplicationDocumentsDirectory();
+
+      final fileName =
+          'trip_cover_${DateTime.now().millisecondsSinceEpoch}.jpg';
+
+      final savedImage = await File(image.path).copy(
+        '${directory.path}/$fileName',
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _coverImagePath = savedImage.path;
+      });
+
+      _showMessage('Cover photo selected successfully.');
+    } catch (e) {
+      if (!mounted) return;
+
+      _showMessage('Unable to select cover photo.');
+    }
   }
 
   @override
@@ -159,20 +271,29 @@ class _CreateTripScreenState extends State<CreateTripScreen> {
                 ),
 
                 const SizedBox(height: 32),
-                const TripCoverPhoto(),
+                TripCoverPhoto(
+                  imagePath: _coverImagePath,
+                  onChooseImage: _chooseCoverImage,
+                ),
                 const SizedBox(height: 29),
 
                 TripNameField(controller: _tripNameController),
                 const SizedBox(height: 29),
 
-                SelectedDestinationCard(
-                  destination: _selectedDestination,
-                  onChange: _chooseDestination,
-                  onChooseDifferent: _chooseDestination,
+                DestinationFields(
+                  nameController: _destinationNameController,
+                  locationController: _destinationLocationController,
                 ),
                 const SizedBox(height: 29),
 
-                const TravelDatePicker(),
+                TravelDatePicker(
+                  onStartDateChanged: (date) {
+                    _startDate = date;
+                  },
+                  onEndDateChanged: (date) {
+                    _endDate = date;
+                  },
+                ),
                 const SizedBox(height: 29),
 
                 TripDescriptionField(controller: _descriptionController),
@@ -222,10 +343,12 @@ class _CreateTripScreenState extends State<CreateTripScreen> {
 
 class TripCoverPhoto extends StatelessWidget {
   final VoidCallback? onChooseImage;
+  final String? imagePath;
 
   const TripCoverPhoto({
     super.key,
     this.onChooseImage,
+    this.imagePath,
   });
 
   @override
@@ -235,8 +358,11 @@ class TripCoverPhoto extends StatelessWidget {
       width: double.infinity,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(18),
-        image: const DecorationImage(
-          image: AssetImage('assets/images/Elle.png'),
+        image: DecorationImage(
+          image: imagePath != null
+              ? FileImage(File(imagePath!))
+              : const AssetImage('assets/images/Elle.png')
+          as ImageProvider,
           fit: BoxFit.cover,
           alignment: Alignment.center,
         ),
@@ -264,18 +390,8 @@ class TripCoverPhoto extends StatelessWidget {
             top: 10,
             right: 10,
             child: ElevatedButton.icon(
-              onPressed: onChooseImage ??
-                      () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Image selection coming soon'),
-                      ),
-                    );
-                  },
-              icon: const Icon(
-                Icons.camera_alt_outlined,
-                size: 19,
-              ),
+              onPressed: onChooseImage,
+              icon: const Icon(Icons.camera_alt_outlined, size: 19),
               label: const Text('Choose Image'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.white,
@@ -326,7 +442,6 @@ class TripCoverPhoto extends StatelessWidget {
                   style: TextStyle(
                     color: Colors.white70,
                     fontSize: 11,
-                    fontWeight: FontWeight.w400,
                   ),
                 ),
               ],
@@ -407,6 +522,97 @@ class TripNameField extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+
+
+// -----------------------------------------------------------------------------
+// DESTINATION FIELDS
+// -----------------------------------------------------------------------------
+
+class DestinationFields extends StatelessWidget {
+  final TextEditingController nameController;
+  final TextEditingController locationController;
+
+  const DestinationFields({
+    super.key,
+    required this.nameController,
+    required this.locationController,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Destination',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: Color(0xFF173B4A),
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        TextField(
+          controller: nameController,
+          textCapitalization: TextCapitalization.words,
+          decoration: _destinationDecoration(
+            hint: 'Enter destination name',
+            icon: Icons.place_outlined,
+          ),
+        ),
+
+        const SizedBox(height: 12),
+
+        TextField(
+          controller: locationController,
+          textCapitalization: TextCapitalization.words,
+          decoration: _destinationDecoration(
+            hint: 'Enter destination location',
+            icon: Icons.location_on_outlined,
+          ),
+        ),
+      ],
+    );
+  }
+
+  InputDecoration _destinationDecoration({
+    required String hint,
+    required IconData icon,
+  }) {
+    return InputDecoration(
+      hintText: hint,
+      prefixIcon: Icon(
+        icon,
+        color: const Color(0xFF82949D),
+      ),
+      filled: true,
+      fillColor: Colors.white,
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: 16,
+        vertical: 15,
+      ),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide.none,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(
+          color: Color(0xFFF0F3F4),
+        ),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(
+          color: Color(0xFF20AFAF),
+          width: 1.3,
+        ),
+      ),
     );
   }
 }
@@ -916,10 +1122,12 @@ class TripDescriptionField extends StatelessWidget {
 
 class TripTypeSelector extends StatefulWidget {
   final ValueChanged<String>? onChanged;
+  final String initialValue;
 
   const TripTypeSelector({
     super.key,
     this.onChanged,
+    this.initialValue = 'Adventure',
   });
 
   @override
@@ -927,7 +1135,13 @@ class TripTypeSelector extends StatefulWidget {
 }
 
 class _TripTypeSelectorState extends State<TripTypeSelector> {
-  String _selectedType = 'Adventure';
+  late String _selectedType;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedType = widget.initialValue;
+  }
 
   final List<String> _types = [
     'Adventure',
@@ -1033,10 +1247,12 @@ class _TripTypeSelectorState extends State<TripTypeSelector> {
 
 class TravellingWithSelector extends StatefulWidget {
   final ValueChanged<String>? onChanged;
+  final String initialValue;
 
   const TravellingWithSelector({
     super.key,
     this.onChanged,
+    this.initialValue = 'Partner',
   });
 
   @override
@@ -1046,7 +1262,13 @@ class TravellingWithSelector extends StatefulWidget {
 
 class _TravellingWithSelectorState
     extends State<TravellingWithSelector> {
-  String _selected = 'Partner';
+  late String _selected;
+
+  @override
+  void initState() {
+    super.initState();
+    _selected = widget.initialValue;
+  }
 
   final List<_TravellerOption> _options = [
     _TravellerOption('Solo', Icons.person_outline),

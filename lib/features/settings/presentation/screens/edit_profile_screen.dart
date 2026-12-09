@@ -1,15 +1,24 @@
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'dart:io';
 
-class EditProfileScreen extends StatefulWidget {
+import 'package:atlas/core/services/local_profile_image_service.dart';
+
+import 'package:atlas/features/settings/providers/profile_provider.dart';
+
+class EditProfileScreen extends ConsumerStatefulWidget {
   const EditProfileScreen({super.key});
 
   @override
-  State<EditProfileScreen> createState() => _EditProfileScreenState();
+  ConsumerState<EditProfileScreen> createState() =>
+      _EditProfileScreenState();
 }
 
-class _EditProfileScreenState extends State<EditProfileScreen> {
+class _EditProfileScreenState
+    extends ConsumerState<EditProfileScreen> {
   static const Color _navy = Color(0xFF173B4A);
   static const Color _teal = Color(0xFF087F70);
   static const Color _turquoise = Color(0xFF9AE9E1);
@@ -17,12 +26,28 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   final _formKey = GlobalKey<FormState>();
 
-  final _nameController =
-  TextEditingController(text: 'Mohamed Aseem');
-  final _emailController =
-  TextEditingController(text: 'Aseem@gmail.com');
-  final _usernameController =
-  TextEditingController(text: 'alexmorgan');
+  final _nameController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _usernameController = TextEditingController();
+
+  bool _isLoadingProfile = true;
+  bool _isSaving = false;
+  String? _profileError;
+
+  String _memberSince = '';
+  bool _emailVerified = false;
+
+  final LocalProfileImageService _profileImageService =
+  LocalProfileImageService();
+
+  String? _profileImagePath;
+  bool _isPickingImage = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
 
   @override
   void dispose() {
@@ -32,14 +57,149 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     super.dispose();
   }
 
-  void _saveChanges() {
+  Future<void> _loadProfile() async {
+    try {
+      final profile = await ref.read(userProfileProvider.future);
+
+      final savedImagePath =
+      await _profileImageService.getSavedImagePath();
+
+      if (!mounted) return;
+
+      final user = FirebaseAuth.instance.currentUser;
+
+      _nameController.text = profile['fullName'] as String? ?? '';
+      _emailController.text = user?.email ?? '';
+      _usernameController.text = profile['username'] as String? ?? '';
+
+      _emailVerified = user?.emailVerified ?? false;
+
+      final creationDate = user?.metadata.creationTime;
+      _memberSince = creationDate != null
+          ? _formatMemberSince(creationDate)
+          : 'Unavailable';
+
+      setState(() {
+        _isLoadingProfile = false;
+        _profileError = null;
+        _profileImagePath = savedImagePath;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _isLoadingProfile = false;
+        _profileError = 'Unable to load your profile. Please try again.';
+      });
+    }
+  }
+
+  String _formatMemberSince(DateTime date) {
+    const months = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
+
+    return '${months[date.month - 1]} ${date.year}';
+  }
+
+  Future<void> _pickProfileImage() async {
+    if (_isPickingImage) return;
+
+    setState(() {
+      _isPickingImage = true;
+    });
+
+    try {
+      final imagePath =
+      await _profileImageService.pickAndSaveImage();
+
+      if (!mounted) return;
+
+      if (imagePath != null) {
+        setState(() {
+          _profileImagePath = imagePath;
+        });
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Profile picture updated successfully'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to update profile picture. Please try again.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isPickingImage = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _saveChanges() async {
     if (!_formKey.currentState!.validate()) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Profile changes saved successfully'),
-      ),
-    );
+    setState(() {
+      _isSaving = true;
+    });
+
+    try {
+      final profileService =
+      ref.read(firebaseProfileServiceProvider);
+
+      await profileService.updateProfile(
+        fullName: _nameController.text.trim(),
+        username: _usernameController.text.trim(),
+      );
+
+      if (!mounted) return;
+
+      ref.invalidate(userProfileProvider);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Profile changes saved successfully'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+
+      setState(() {
+        _isSaving = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _isSaving = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to save profile. Please try again.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   void _cancelChanges() {
@@ -53,28 +213,82 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       body: SafeArea(
         child: Form(
           key: _formKey,
-          child: Column(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(30, 22, 30, 20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildHeader(),
-                      const SizedBox(height: 22),
-                      _buildProfileCard(),
-                      const SizedBox(height: 16),
-                      _buildPersonalInformation(),
-                      const SizedBox(height: 16),
-                      _buildAccountInformation(),
-                    ],
-                  ),
-                ),
-              ),
-              _buildBottomBar(),
-            ],
+          child: _isLoadingProfile
+              ? const Center(
+            child: CircularProgressIndicator(
+              color: _teal,
+            ),
+          )
+              : _profileError != null
+              ? _buildErrorState()
+              : SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(
+              30,
+              22,
+              30,
+              20,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildHeader(),
+                const SizedBox(height: 22),
+                _buildProfileCard(),
+                const SizedBox(height: 16),
+                _buildPersonalInformation(),
+                const SizedBox(height: 16),
+                _buildAccountInformation(),
+                const SizedBox(height: 24),
+
+                // Bottom Action Bar inside scroll area
+                _buildBottomBar(),
+              ],
+            ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildErrorState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(30),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.error_outline,
+              color: Colors.redAccent,
+              size: 42,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              _profileError!,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: _navy,
+                fontSize: 14,
+              ),
+            ),
+            const SizedBox(height: 15),
+            ElevatedButton(
+              onPressed: () {
+                setState(() {
+                  _isLoadingProfile = true;
+                  _profileError = null;
+                });
+
+                ref.invalidate(userProfileProvider);
+                _loadProfile();
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _teal,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Try Again'),
+            ),
+          ],
         ),
       ),
     );
@@ -139,26 +353,25 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     width: 2,
                   ),
                 ),
-                child: const CircleAvatar(
-                  backgroundColor: Color(0xFFE4F5F2),
-                  child: Icon(
+                child: CircleAvatar(
+                  backgroundColor: const Color(0xFFE4F5F2),
+                  backgroundImage: _profileImagePath != null
+                      ? FileImage(File(_profileImagePath!))
+                      : null,
+                  child: _profileImagePath == null
+                      ? const Icon(
                     Icons.person,
                     size: 48,
                     color: _teal,
-                  ),
+                  )
+                      : null,
                 ),
               ),
               Positioned(
                 right: -2,
                 bottom: 0,
                 child: GestureDetector(
-                  onTap: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Profile photo selection coming soon'),
-                      ),
-                    );
-                  },
+                  onTap: _isPickingImage ? null : _pickProfileImage,
                   child: Container(
                     width: 32,
                     height: 32,
@@ -166,7 +379,16 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       color: _teal,
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(
+                    child: _isPickingImage
+                        ? const SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(
+                        color: Colors.white,
+                        strokeWidth: 2,
+                      ),
+                    )
+                        : const Icon(
                       Icons.camera_alt_outlined,
                       color: Colors.white,
                       size: 17,
@@ -177,18 +399,18 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             ],
           ),
           const SizedBox(height: 17),
-          const Text(
-            'Mohamed Aseem',
-            style: TextStyle(
+          Text(
+            _nameController.text,
+            style: const TextStyle(
               color: _navy,
               fontSize: 21,
               fontWeight: FontWeight.w800,
             ),
           ),
           const SizedBox(height: 4),
-          const Text(
-            'Aseem@gmail.com',
-            style: TextStyle(
+          Text(
+            _emailController.text,
+            style: const TextStyle(
               color: Color(0xFF66717D),
               fontSize: 13,
             ),
@@ -220,6 +442,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             controller: _emailController,
             icon: Icons.mail_outline,
             keyboardType: TextInputType.emailAddress,
+            readOnly: true,
           ),
           const SizedBox(height: 14),
           _buildInput(
@@ -245,16 +468,18 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           _accountInfoTile(
             icon: Icons.calendar_today_outlined,
             title: 'Member Since',
-            value: 'October 2023',
-            trailing: '7 min ago',
+            value: _memberSince,
+            trailing: '',
           ),
           const SizedBox(height: 9),
           _accountInfoTile(
             icon: Icons.shield_outlined,
             title: 'Account Status',
-            value: 'Standard Protected',
-            trailing: 'Active',
-            active: true,
+            value: _emailVerified
+                ? 'Email Verified'
+                : 'Email Not Verified',
+            trailing: _emailVerified ? 'Verified' : 'Pending',
+            active: _emailVerified,
           ),
         ],
       ),
@@ -333,6 +558,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     required TextEditingController controller,
     required IconData icon,
     TextInputType keyboardType = TextInputType.text,
+    bool readOnly = false,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -355,14 +581,18 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           child: TextFormField(
             controller: controller,
             keyboardType: keyboardType,
+            readOnly: readOnly,
             validator: (value) {
               if (value == null || value.trim().isEmpty) {
                 return 'This field is required';
               }
+
               if (keyboardType == TextInputType.emailAddress &&
-                  !value.contains('@')) {
+                  !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                      .hasMatch(value.trim())) {
                 return 'Enter a valid email address';
               }
+
               return null;
             },
             style: const TextStyle(
@@ -376,12 +606,21 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 color: _navy,
                 size: 19,
               ),
+              suffixIcon: readOnly
+                  ? const Icon(
+                Icons.lock_outline,
+                color: _navy,
+                size: 17,
+              )
+                  : null,
               border: InputBorder.none,
               enabledBorder: InputBorder.none,
               focusedBorder: InputBorder.none,
               errorBorder: InputBorder.none,
               focusedErrorBorder: InputBorder.none,
-              contentPadding: const EdgeInsets.symmetric(vertical: 16),
+              contentPadding: const EdgeInsets.symmetric(
+                vertical: 16,
+              ),
               filled: false,
             ),
           ),
@@ -457,7 +696,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   ),
                   SizedBox(width: 5),
                   Text(
-                    'Active',
+                    'Verified',
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 10,
@@ -467,7 +706,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 ],
               ),
             )
-          else
+          else if (trailing.isNotEmpty)
             Text(
               trailing,
               style: const TextStyle(
@@ -484,12 +723,13 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 15),
       decoration: BoxDecoration(
-        color: _background,
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(19),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.04),
             blurRadius: 15,
-            offset: const Offset(0, -5),
+            offset: const Offset(0, 4),
           ),
         ],
       ),
@@ -498,7 +738,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           Expanded(
             flex: 1,
             child: OutlinedButton(
-              onPressed: _cancelChanges,
+              onPressed: _isSaving ? null : _cancelChanges,
               style: OutlinedButton.styleFrom(
                 backgroundColor: Colors.white,
                 foregroundColor: _teal,
@@ -520,9 +760,20 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           Expanded(
             flex: 2,
             child: ElevatedButton.icon(
-              onPressed: _saveChanges,
-              icon: const Icon(Icons.check, size: 18),
-              label: const Text('Save Changes'),
+              onPressed: _isSaving ? null : _saveChanges,
+              icon: _isSaving
+                  ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  color: Colors.white,
+                  strokeWidth: 2,
+                ),
+              )
+                  : const Icon(Icons.check, size: 18),
+              label: Text(
+                _isSaving ? 'Saving...' : 'Save Changes',
+              ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: _teal,
                 foregroundColor: Colors.white,

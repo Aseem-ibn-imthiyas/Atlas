@@ -1,101 +1,168 @@
 
+import 'dart:io';
+
+import 'package:atlas/core/services/local_profile_image_service.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:atlas/shared/widgets/animated_navigation_bar.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:atlas/core/services/firebase_profile_service.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:atlas/app/theme/theme_provider.dart';
+import 'package:flutter/services.dart';
 
-class SettingsScreen extends StatefulWidget {
+class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
   @override
-  State<SettingsScreen> createState() => _SettingsScreenState();
+  ConsumerState<SettingsScreen> createState() =>
+      _SettingsScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> {
+class _SettingsScreenState extends ConsumerState<SettingsScreen>
+    with WidgetsBindingObserver {
   static const Color _navy = Color(0xFF173B4A);
   static const Color _teal = Color(0xFF087F70);
-  static const Color _turquoise = Color(0xFF38C6C7);
-  static const Color _muted = Color(0xFF82949D);
-  static const Color _lightBackground = Color(0xFFF7FCFC);
 
-  bool _notificationsEnabled = true;
-  bool _darkModeEnabled = false;
-  String _selectedLanguage = 'English';
+  bool get _isDarkMode => ref.watch(themeProvider);
+
+  Color get _backgroundColor =>
+      _isDarkMode ? const Color(0xFF101C22) : Colors.white;
+
+  Color get _cardColor =>
+      _isDarkMode ? const Color(0xFF1B2A32) : Colors.white;
+
+  Color get _primaryTextColor =>
+      _isDarkMode ? const Color(0xFFF1F5F6) : _navy;
+
+  Color get _secondaryTextColor =>
+      _isDarkMode ? const Color(0xFFB0BEC5) : const Color(0xFF555B65);
+
+  Color get _borderColor =>
+      _isDarkMode ? const Color(0xFF344750) : const Color(0xFFE4E9EB);
+
+  Color get _mutedColor =>
+      _isDarkMode ? const Color(0xFF82949D) : const Color(0xFF555F68);
+
+  bool _notificationsEnabled = false;
+  final String _selectedLanguage = 'English';
+
+  final LocalProfileImageService _profileImageService =
+  LocalProfileImageService();
+
+  String _fullName = '';
+  String _email = '';
+  String? _profileImagePath;
 
   void _openSavedPlaces() {
     context.push('/saved-places');
   }
 
-  void _showLanguageOptions() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(24),
-        ),
-      ),
-      builder: (context) {
-        return Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Select Language',
-                style: TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w800,
-                  color: _navy,
-                ),
-              ),
-              const SizedBox(height: 16),
-              ...['English', 'Sinhala', 'Tamil'].map((language) {
-                return ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(language),
-                  trailing: _selectedLanguage == language
-                      ? const Icon(Icons.check_circle, color: _teal)
-                      : null,
-                  onTap: () {
-                    setState(() => _selectedLanguage = language);
-                    Navigator.pop(context);
-                  },
-                );
-              }),
-            ],
-          ),
-        );
-      },
-    );
+  @override
+  void initState() {
+    super.initState();
+
+    WidgetsBinding.instance.addObserver(this);
+
+    _loadProfileImage();
+    _loadNotificationPermission();
   }
 
-  void _showInformation(String title, String message) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text(
-              'Close',
-              style: TextStyle(color: _teal),
+  Future<void> _loadNotificationPermission() async {
+    final status = await Permission.notification.status;
+
+    if (!mounted) return;
+
+    setState(() {
+      _notificationsEnabled =
+          status.isGranted || status.isProvisional;
+    });
+  }
+
+  Future<void> _handleNotificationToggle(bool enabled) async {
+    if (enabled) {
+      final status = await Permission.notification.request();
+
+      if (!mounted) return;
+
+      setState(() {
+        _notificationsEnabled =
+            status.isGranted || status.isProvisional;
+      });
+
+      if (!_notificationsEnabled) {
+        if (status.isPermanentlyDenied) {
+          await openAppSettings();
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Notification permission was not granted.',
+              ),
+              behavior: SnackBarBehavior.floating,
             ),
-          ),
-        ],
-      ),
-    );
+          );
+        }
+      }
+    } else {
+      await openAppSettings();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadNotificationPermission();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  Future<void> _loadProfileImage() async {
+    try {
+      final imagePath =
+      await _profileImageService.getSavedImagePath();
+
+      final user = FirebaseAuth.instance.currentUser;
+      final profile = await FirebaseProfileService().getProfile();
+
+      if (!mounted) return;
+
+      setState(() {
+        _profileImagePath = imagePath;
+        _fullName = profile['fullName'] as String? ??
+            user?.displayName ??
+            '';
+        _email = user?.email ?? '';
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _email = FirebaseAuth.instance.currentUser?.email ?? '';
+        _fullName =
+            FirebaseAuth.instance.currentUser?.displayName ?? '';
+      });
+    }
   }
 
   void _confirmLogout() {
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Log Out'),
-        content: const Text(
+        backgroundColor: _cardColor,
+        title: Text(
+          'Log Out',
+          style: TextStyle(color: _primaryTextColor),
+        ),
+        content: Text(
           'Are you sure you want to sign out of your Atlas account?',
+          style: TextStyle(color: _secondaryTextColor),
         ),
         actions: [
           TextButton(
@@ -103,9 +170,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: const Text('Cancel'),
           ),
           TextButton(
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(dialogContext);
-              context.go('/sign-in');
+
+              try {
+                await FirebaseAuth.instance.signOut();
+              } catch (e) {
+                if (!mounted) return;
+
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Unable to sign out. Please try again.',
+                    ),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+              }
             },
             child: const Text(
               'Log Out',
@@ -117,73 +198,82 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: _backgroundColor,
+        statusBarIconBrightness:
+        _isDarkMode ? Brightness.light : Brightness.dark,
+        statusBarBrightness:
+        _isDarkMode ? Brightness.dark : Brightness.light,
+      ),
+      child: Scaffold(
+        backgroundColor: _backgroundColor,
+        body: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(25, 30, 25, 25),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildHeader(),
+                const SizedBox(height: 25),
 
+                _buildProfileCard(),
+                const SizedBox(height: 30),
 
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(25, 30, 25, 25),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildHeader(),
-              const SizedBox(height: 25),
+                _buildSectionLabel('ACCOUNT'),
+                const SizedBox(height: 12),
+                _buildAccountSection(),
+                const SizedBox(height: 25),
 
-              _buildProfileCard(),
-              const SizedBox(height: 30),
+                _buildSectionLabel('PREFERENCES'),
+                const SizedBox(height: 12),
+                _buildPreferencesSection(),
+                const SizedBox(height: 25),
 
-              _buildSectionLabel('ACCOUNT'),
-              const SizedBox(height: 12),
-              _buildAccountSection(),
-              const SizedBox(height: 25),
+                _buildSectionLabel('SUPPORT'),
+                const SizedBox(height: 12),
+                _buildSupportSection(),
+                const SizedBox(height: 25),
 
-              _buildSectionLabel('PREFERENCES'),
-              const SizedBox(height: 12),
-              _buildPreferencesSection(),
-              const SizedBox(height: 25),
+                _buildLogoutButton(),
+                const SizedBox(height: 25),
 
-              _buildSectionLabel('SUPPORT'),
-              const SizedBox(height: 12),
-              _buildSupportSection(),
-              const SizedBox(height: 25),
-
-              _buildLogoutButton(),
-              const SizedBox(height: 25),
-
-              _buildFooter(),
-              const SizedBox(height: 15),
-            ],
+                _buildFooter(),
+                const SizedBox(height: 15),
+              ],
+            ),
           ),
         ),
-      ),
-      // Animated Bottom Navigation
-      bottomNavigationBar: const AnimatedNavigationBar(
-        selectedIndex: 4,
+        bottomNavigationBar: const AnimatedNavigationBar(
+          selectedIndex: 4,
+        ),
       ),
     );
   }
 
+
+
   Widget _buildHeader() {
-    return const Column(
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           'Settings',
           style: TextStyle(
-            color: Colors.black,
+            color: _primaryTextColor,
             fontSize: 29,
             fontWeight: FontWeight.w800,
             letterSpacing: -0.8,
           ),
         ),
-        SizedBox(height: 5),
+        const SizedBox(height: 5),
         Text(
           'Manage & Modify Account',
           style: TextStyle(
-            color: Color(0xFF555555),
+            color: _secondaryTextColor,
             fontSize: 15,
           ),
         ),
@@ -199,14 +289,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
         horizontal: 15,
       ),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: _cardColor,
         borderRadius: BorderRadius.circular(19),
-        border: Border.all(
-          color: const Color(0xFFDCE5E9),
-        ),
+        border: Border.all(color: _borderColor),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.025),
+            color: Colors.black.withValues(
+              alpha: _isDarkMode ? 0.12 : 0.025,
+            ),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -220,34 +310,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               border: Border.all(
-                color: const Color(0xFFDCE5E9),
+                color: _borderColor,
                 width: 2,
               ),
-              color: _lightBackground,
+              color: _isDarkMode
+                  ? const Color(0xFF263A43)
+                  : const Color(0xFFF7FCFC),
             ),
-            child: const CircleAvatar(
-              backgroundColor: Color(0xFFE4F5F2),
-              child: Icon(
+            child: CircleAvatar(
+              backgroundColor: _isDarkMode
+                  ? const Color(0xFF344750)
+                  : const Color(0xFFE4F5F2),
+              backgroundImage: _profileImagePath != null
+                  ? FileImage(File(_profileImagePath!))
+                  : null,
+              child: _profileImagePath == null
+                  ? const Icon(
                 Icons.person,
                 size: 35,
                 color: _teal,
-              ),
+              )
+                  : null,
             ),
           ),
           const SizedBox(height: 12),
-          const Text(
-            'Mohamed Aseem',
+          Text(
+            _fullName.isNotEmpty ? _fullName : 'Atlas User',
             style: TextStyle(
-              color: Color(0xFF244A78),
+              color: _primaryTextColor,
               fontSize: 18,
               fontWeight: FontWeight.w800,
             ),
           ),
           const SizedBox(height: 3),
-          const Text(
-            'Aseem@mail.com',
+          Text(
+            _email,
             style: TextStyle(
-              color: Color(0xFF66717D),
+              color: _mutedColor,
               fontSize: 12,
             ),
           ),
@@ -261,8 +360,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       padding: const EdgeInsets.only(left: 4),
       child: Text(
         label,
-        style: const TextStyle(
-          color: Color(0xFF555F68),
+        style: TextStyle(
+          color: _mutedColor,
           fontSize: 10,
           fontWeight: FontWeight.w800,
           letterSpacing: 0.6,
@@ -278,7 +377,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
           icon: Icons.person_outline_rounded,
           title: 'Manage Profile',
           subtitle: 'Personal information',
-          onTap: () => context.push('/profile'),
+          onTap: () async {
+            await context.push('/profile');
+            await _loadProfileImage();
+          },
         ),
         _buildDivider(),
         _navigationTile(
@@ -294,13 +396,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           subtitle: 'Your favourite destinations',
           onTap: _openSavedPlaces,
         ),
-        _buildDivider(),
-        _navigationTile(
-          icon: Icons.event_note_outlined,
-          title: 'My Itinerary',
-          subtitle: 'View your planned travel activities',
-          onTap: () => context.push('/trip-itinerary'),
-        ),
       ],
     );
   }
@@ -313,18 +408,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
           title: 'Notifications',
           subtitle: 'Push & alerts',
           value: _notificationsEnabled,
-          onChanged: (value) {
-            setState(() => _notificationsEnabled = value);
-          },
+          onChanged: _handleNotificationToggle,
         ),
         _buildDivider(),
         _switchTile(
           icon: Icons.dark_mode_outlined,
           title: 'Dark Mode',
-          subtitle: 'Match system theme',
-          value: _darkModeEnabled,
+          subtitle: 'Applies to the five main screens',
+          value: ref.watch(themeProvider),
           onChanged: (value) {
-            setState(() => _darkModeEnabled = value);
+            ref.read(themeProvider.notifier).toggleTheme(value);
           },
         ),
         _buildDivider(),
@@ -354,9 +447,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
               const SizedBox(width: 5),
-              const Icon(
+              Icon(
                 Icons.chevron_right,
-                color: Colors.grey,
+                color: _mutedColor,
                 size: 21,
               ),
             ],
@@ -393,11 +486,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 15),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: _cardColor,
         borderRadius: BorderRadius.circular(19),
+        border: Border.all(
+          color: _isDarkMode
+              ? _borderColor
+              : Colors.transparent,
+        ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.035),
+            color: Colors.black.withValues(
+              alpha: _isDarkMode ? 0.12 : 0.035,
+            ),
             blurRadius: 12,
             offset: const Offset(0, 4),
           ),
@@ -429,8 +529,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
-                      color: _navy,
+                    style: TextStyle(
+                      color: _primaryTextColor,
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
                     ),
@@ -438,8 +538,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const SizedBox(height: 3),
                   Text(
                     subtitle,
-                    style: const TextStyle(
-                      color: Color(0xFF555B65),
+                    style: TextStyle(
+                      color: _secondaryTextColor,
                       fontSize: 11,
                     ),
                   ),
@@ -447,9 +547,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
             trailing ??
-                const Icon(
+                Icon(
                   Icons.chevron_right,
-                  color: Colors.grey,
+                  color: _mutedColor,
                   size: 21,
                 ),
           ],
@@ -477,8 +577,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
-                    color: _navy,
+                  style: TextStyle(
+                    color: _primaryTextColor,
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                   ),
@@ -486,8 +586,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: 3),
                 Text(
                   subtitle,
-                  style: const TextStyle(
-                    color: Color(0xFF555B65),
+                  style: TextStyle(
+                    color: _secondaryTextColor,
                     fontSize: 11,
                   ),
                 ),
@@ -497,10 +597,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Switch(
             value: value,
             onChanged: onChanged,
-            activeTrackColor: const Color(0xFF9AE9E1),
+            activeTrackColor: _isDarkMode
+                ? const Color(0xFF20AFAF)
+                : const Color(0xFF9AE9E1),
             activeThumbColor: Colors.white,
-            inactiveTrackColor: const Color(0xFFE4E9EB),
-            inactiveThumbColor: Colors.white,
+            inactiveTrackColor: _isDarkMode
+                ? const Color(0xFF455A64)
+                : const Color(0xFFE4E9EB),
+            inactiveThumbColor: _isDarkMode
+                ? const Color(0xFFB0BEC5)
+                : Colors.white,
             trackOutlineColor:
             WidgetStateProperty.all(Colors.transparent),
           ),
@@ -526,10 +632,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _buildDivider() {
-    return const Divider(
+    return Divider(
       height: 1,
       thickness: 1,
-      color: Color(0xFFE4E9EB),
+      color: _borderColor,
     );
   }
 
@@ -543,11 +649,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
           vertical: 12,
         ),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: _cardColor,
           borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: _isDarkMode
+                ? _borderColor
+                : Colors.transparent,
+          ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.035),
+              color: Colors.black.withValues(
+                alpha: _isDarkMode ? 0.12 : 0.035,
+              ),
               blurRadius: 12,
               offset: const Offset(0, 4),
             ),
@@ -558,8 +671,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             Container(
               width: 40,
               height: 40,
-              decoration: const BoxDecoration(
-                color: Color(0xFFFFE0DE),
+              decoration: BoxDecoration(
+                color: _isDarkMode
+                    ? const Color(0xFF493334)
+                    : const Color(0xFFFFE0DE),
                 shape: BoxShape.circle,
               ),
               child: const Icon(
@@ -569,11 +684,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
             const SizedBox(width: 9),
-            const Expanded(
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  const Text(
                     'Log Out',
                     style: TextStyle(
                       color: Color(0xFFB52F35),
@@ -581,11 +696,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  SizedBox(height: 3),
+                  const SizedBox(height: 3),
                   Text(
                     'Sign out of your Atlas account',
                     style: TextStyle(
-                      color: Color(0xFF666666),
+                      color: _secondaryTextColor,
                       fontSize: 11,
                     ),
                   ),
@@ -604,20 +719,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _buildFooter() {
-    return const Center(
+    return Center(
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
             Icons.favorite_border,
-            color: Color(0xFF175B9C),
+            color: _isDarkMode
+                ? const Color(0xFF38C6C7)
+                : const Color(0xFF175B9C),
             size: 16,
           ),
-          SizedBox(width: 6),
+          const SizedBox(width: 6),
           Text(
             'Atlas • Version 1.0.0',
             style: TextStyle(
-              color: Color(0xFF555F68),
+              color: _mutedColor,
               fontSize: 12,
             ),
           ),

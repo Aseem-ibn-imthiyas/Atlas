@@ -1,6 +1,11 @@
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'dart:io';
+import 'package:image_picker/image_picker.dart';
+import 'package:atlas/core/services/trip_service.dart';
+import 'package:atlas/core/services/journal_service.dart';
+import 'package:path_provider/path_provider.dart';
 
 class CreateJournalEntryScreen extends StatefulWidget {
   const CreateJournalEntryScreen({super.key});
@@ -14,10 +19,36 @@ class _CreateJournalEntryScreenState
     extends State<CreateJournalEntryScreen> {
   static const Color _navy = Color(0xFF173B4A);
   static const Color _teal = Color(0xFF087F70);
-  static const Color _turquoise = Color(0xFF38C6C7);
   static const Color _background = Color(0xFFF7FCFC);
   static const Color _muted = Color(0xFF82949D);
   static const Color _lightBlue = Color(0xFFEAF6FD);
+
+  final JournalService _journalService = JournalService();
+  bool _isSaving = false;
+
+  String? get _selectedTripCoverImage {
+    if (_selectedTripId == null) return null;
+
+    final selectedTrip = _trips.firstWhere(
+          (trip) => trip['id'] == _selectedTripId,
+    );
+
+    final coverImage = selectedTrip['coverImage']?.toString();
+
+    return coverImage == null || coverImage.isEmpty
+        ? null
+        : coverImage;
+  }
+
+  final ImagePicker _imagePicker = ImagePicker();
+  File? _selectedCoverImage;
+
+  final TripService _tripService = TripService();
+
+  List<Map<String, dynamic>> _trips = [];
+  String? _selectedTripId;
+  String? _selectedTripName;
+  bool _isLoadingTrips = true;
 
   final TextEditingController _titleController =
   TextEditingController(text: 'Ella Adventure');
@@ -46,12 +77,6 @@ class _CreateJournalEntryScreenState
     'Culture',
   ];
 
-  final List<String> _photos = [
-    'assets/images/Elle.png',
-    'assets/images/Nuwareliya.png',
-    'assets/images/Sigiriya.png',
-  ];
-
   DateTime _selectedDate = DateTime(2026, 12, 12);
 
   @override
@@ -60,6 +85,37 @@ class _CreateJournalEntryScreenState
     _descriptionController.dispose();
     _locationController.dispose();
     super.dispose();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTrips();
+  }
+
+  Future<void> _loadTrips() async {
+    try {
+      final trips = await _tripService.getTrips();
+
+      if (!mounted) return;
+
+      setState(() {
+        _trips = trips;
+        _isLoadingTrips = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _isLoadingTrips = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to load your trips.'),
+        ),
+      );
+    }
   }
 
   String get _formattedDate {
@@ -94,12 +150,29 @@ class _CreateJournalEntryScreenState
         '${_selectedDate.year}';
   }
 
-  void _selectDate() async {
+  Future<void> _selectDate() async {
+    if (_selectedTripId == null) return;
+
+    final trip = _trips.firstWhere(
+          (trip) => trip['id'] == _selectedTripId,
+    );
+
+    final startDate = (trip['startDate'] as dynamic).toDate();
+    final endDate = (trip['endDate'] as dynamic).toDate();
+
+    DateTime initialDate = _selectedDate;
+
+    if (initialDate.isBefore(startDate)) {
+      initialDate = startDate;
+    } else if (initialDate.isAfter(endDate)) {
+      initialDate = endDate;
+    }
+
     final selected = await showDatePicker(
       context: context,
-      initialDate: _selectedDate,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2035),
+      initialDate: initialDate,
+      firstDate: startDate,
+      lastDate: endDate,
       builder: (context, child) {
         return Theme(
           data: Theme.of(context).copyWith(
@@ -115,7 +188,7 @@ class _CreateJournalEntryScreenState
       },
     );
 
-    if (selected != null) {
+    if (selected != null && mounted) {
       setState(() => _selectedDate = selected);
     }
   }
@@ -176,23 +249,53 @@ class _CreateJournalEntryScreenState
     );
   }
 
-  void _chooseImage() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Image picker integration coming soon.'),
-      ),
-    );
+  Future<void> _chooseImage() async {
+    try {
+      final XFile? image = await _imagePicker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+      );
+
+      if (image == null || !mounted) return;
+
+      final directory = await getApplicationDocumentsDirectory();
+
+      final imageDirectory = Directory(
+        '${directory.path}/journal_images',
+      );
+
+      if (!await imageDirectory.exists()) {
+        await imageDirectory.create(recursive: true);
+      }
+
+      final extension = image.path.contains('.')
+          ? image.path.split('.').last
+          : 'jpg';
+
+      final fileName =
+          'journal_${DateTime.now().microsecondsSinceEpoch}.$extension';
+
+      final savedImage = await File(image.path).copy(
+        '${imageDirectory.path}/$fileName',
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _selectedCoverImage = savedImage;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to save selected image.'),
+        ),
+      );
+    }
   }
 
-  void _addPhoto() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Photo picker integration coming soon.'),
-      ),
-    );
-  }
-
-  void _saveJournalEntry() {
+  Future<void> _saveJournalEntry() async {
     if (_titleController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -202,13 +305,53 @@ class _CreateJournalEntryScreenState
       return;
     }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Journal entry saved successfully!'),
-      ),
-    );
+    if (_selectedTripId == null || _selectedTripName == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please select a trip first.'),
+        ),
+      );
+      return;
+    }
 
-    context.pop();
+    setState(() => _isSaving = true);
+
+    try {
+      await _journalService.createJournalEntry(
+        tripId: _selectedTripId!,
+        tripName: _selectedTripName!,
+        title: _titleController.text.trim(),
+        description: _descriptionController.text.trim(),
+        journalDate: _selectedDate,
+        location: _locationController.text.trim(),
+        tags: List<String>.from(_selectedTags),
+        coverImage: _selectedCoverImage?.path ??
+            _selectedTripCoverImage ??
+            '',
+      );
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Journal entry saved successfully!'),
+        ),
+      );
+
+      context.pop();
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to save journal entry: $e'),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
+    }
   }
 
 
@@ -231,10 +374,10 @@ class _CreateJournalEntryScreenState
               _buildDescriptionField(),
               const SizedBox(height: 32),
               _buildDateSection(),
+              const SizedBox(height: 30),
+              _buildTripSelection(),
               const SizedBox(height: 35),
               _buildLocationSection(),
-              const SizedBox(height: 34),
-              _buildPhotosSection(),
               const SizedBox(height: 35),
               _buildTagsSection(),
 
@@ -291,10 +434,16 @@ class _CreateJournalEntryScreenState
     return Container(
       height: 176,
       width: double.infinity,
-      decoration: BoxDecoration(
+      decoration:
+      BoxDecoration(
         borderRadius: BorderRadius.circular(17),
-        image: const DecorationImage(
-          image: AssetImage('assets/images/Nuwareliya.png'),
+        image: DecorationImage(
+          image: _selectedCoverImage != null
+              ? FileImage(_selectedCoverImage!)
+              : AssetImage(
+            _selectedTripCoverImage ??
+                'assets/images/Nuwareliya.png',
+          ),
           fit: BoxFit.cover,
         ),
         boxShadow: [
@@ -382,37 +531,6 @@ class _CreateJournalEntryScreenState
                   ),
                 ),
               ],
-            ),
-          ),
-          Positioned(
-            right: 12,
-            bottom: 14,
-            child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 6,
-              ),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.40),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: const Row(
-                children: [
-                  Icon(
-                    Icons.cloud_outlined,
-                    color: _turquoise,
-                    size: 14,
-                  ),
-                  SizedBox(width: 4),
-                  Text(
-                    '23°C · Clear Sky',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                    ),
-                  ),
-                ],
-              ),
             ),
           ),
         ],
@@ -510,13 +628,21 @@ class _CreateJournalEntryScreenState
   }
 
   Widget _buildDateSection() {
+    final selectedTrip = _trips.where(
+          (trip) => trip['id'] == _selectedTripId,
+    );
+
+    final tripName = selectedTrip.isNotEmpty
+        ? selectedTrip.first['tripName']?.toString() ?? 'Selected Trip'
+        : 'Select a trip first';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _sectionLabel('Journal Date'),
         const SizedBox(height: 13),
         GestureDetector(
-          onTap: _selectDate,
+          onTap: _selectedTripId == null ? null : _selectDate,
           child: Container(
             padding: const EdgeInsets.symmetric(
               horizontal: 12,
@@ -560,12 +686,14 @@ class _CreateJournalEntryScreenState
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      const Text(
-                        'Highland Autumn Itinerary',
-                        style: TextStyle(
+                      Text(
+                        tripName,
+                        style: const TextStyle(
                           color: Color(0xFF666666),
                           fontSize: 11,
                         ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ],
                   ),
@@ -576,6 +704,75 @@ class _CreateJournalEntryScreenState
                   size: 20,
                 ),
               ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTripSelection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionLabel('Associated Trip'),
+        const SizedBox(height: 10),
+        _inputContainer(
+          height: 54,
+          child: _isLoadingTrips
+              ? const Center(
+            child: SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: _teal,
+              ),
+            ),
+          )
+              : DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              value: _selectedTripId,
+              isExpanded: true,
+              hint: const Text(
+                'Select a trip',
+                style: TextStyle(
+                  color: _muted,
+                  fontSize: 14,
+                ),
+              ),
+              items: _trips.map((trip) {
+                return DropdownMenuItem<String>(
+                  value: trip['id'].toString(),
+                  child: Text(
+                    trip['tripName']?.toString() ?? 'Unnamed Trip',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: _navy,
+                      fontSize: 14,
+                    ),
+                  ),
+                );
+              }).toList(),
+              onChanged: (value) {
+                if (value == null) return;
+
+                final trip = _trips.firstWhere(
+                      (trip) => trip['id'] == value,
+                );
+
+                final startDate = (trip['startDate'] as dynamic).toDate();
+
+                setState(() {
+                  _selectedTripId = value;
+                  _selectedTripName = trip['tripName']?.toString();
+                  _selectedDate = DateTime(
+                    startDate.year,
+                    startDate.month,
+                    startDate.day,
+                  );
+                });
+              },
             ),
           ),
         ),
@@ -646,195 +843,6 @@ class _CreateJournalEntryScreenState
           ),
         ),
         const SizedBox(height: 9),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: Container(
-            height: 97,
-            width: double.infinity,
-            color: const Color(0xFFE2EEE7),
-            child: Stack(
-              children: [
-                CustomPaint(
-                  size: const Size(double.infinity, 97),
-                  painter: _MapPreviewPainter(),
-                ),
-                Center(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.94),
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.08),
-                          blurRadius: 5,
-                        ),
-                      ],
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.location_on,
-                          color: Colors.red,
-                          size: 15,
-                        ),
-                        SizedBox(width: 4),
-                        Text(
-                          'Nine Arch Bridge',
-                          style: TextStyle(
-                            color: _navy,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildPhotosSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Add Photos',
-                    style: TextStyle(
-                      color: _navy,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  Text(
-                    'Keep your favourite moments together.',
-                    style: TextStyle(
-                      color: Color(0xFF555555),
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 9,
-                vertical: 5,
-              ),
-              decoration: BoxDecoration(
-                color: _lightBlue,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Text(
-                '${_photos.length} Photos added',
-                style: const TextStyle(
-                  color: _teal,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: 100,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            children: [
-              GestureDetector(
-                onTap: _addPhoto,
-                child: Container(
-                  width: 96,
-                  height: 96,
-                  margin: const EdgeInsets.only(right: 12),
-                  decoration: BoxDecoration(
-                    color: _background,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: Colors.black.withValues(alpha: 0.035),
-                    ),
-                  ),
-                  child: const Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.add_a_photo_outlined,
-                        color: _teal,
-                        size: 23,
-                      ),
-                      SizedBox(height: 5),
-                      Text(
-                        '+ Add',
-                        style: TextStyle(
-                          color: _navy,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              ..._photos.asMap().entries.map((entry) {
-                return Padding(
-                  padding: const EdgeInsets.only(right: 12),
-                  child: Stack(
-                    children: [
-                      ClipOval(
-                        child: Image.asset(
-                          entry.value,
-                          width: 96,
-                          height: 96,
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                      Positioned(
-                        top: 3,
-                        right: 3,
-                        child: GestureDetector(
-                          onTap: () {
-                            setState(() {
-                              _photos.removeAt(entry.key);
-                            });
-                          },
-                          child: Container(
-                            width: 23,
-                            height: 23,
-                            decoration: const BoxDecoration(
-                              color: Color(0xCC333333),
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.close,
-                              color: Colors.white,
-                              size: 14,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }),
-            ],
-          ),
-        ),
       ],
     );
   }
@@ -1024,14 +1032,23 @@ class _CreateJournalEntryScreenState
             flex: 3,
             child: SizedBox(
               height: 52,
-              child: ElevatedButton.icon(
-                onPressed: _saveJournalEntry,
-                icon: const Icon(Icons.add, size: 19),
-                label: const Text(
-                  'Save Journal Entry',
+              child:ElevatedButton.icon(
+                onPressed: _isSaving ? null : _saveJournalEntry,
+                icon: _isSaving
+                    ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+                    : const Icon(Icons.add, size: 19),
+                label: Text(
+                  _isSaving ? 'Saving...' : 'Save Journal Entry',
                   maxLines: 1,
                   softWrap: false,
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
                   ),
@@ -1051,75 +1068,4 @@ class _CreateJournalEntryScreenState
       ),
     );
   }
-}
-
-class _MapPreviewPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final roadPaint = Paint()
-      ..color = const Color(0xFFFFFFFF)
-      ..strokeWidth = 5
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-
-    final minorRoadPaint = Paint()
-      ..color = const Color(0xFFCAD8C7)
-      ..strokeWidth = 2
-      ..style = PaintingStyle.stroke;
-
-    final greenPaint = Paint()
-      ..color = const Color(0xFFC8DFC0)
-      ..style = PaintingStyle.fill;
-
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, size.width, size.height),
-      Paint()..color = const Color(0xFFE2EEE7),
-    );
-
-    canvas.drawCircle(
-      Offset(size.width * 0.13, size.height * 0.2),
-      38,
-      greenPaint,
-    );
-
-    canvas.drawCircle(
-      Offset(size.width * 0.85, size.height * 0.8),
-      48,
-      greenPaint,
-    );
-
-    final road1 = Path()
-      ..moveTo(-10, size.height * 0.8)
-      ..quadraticBezierTo(
-        size.width * 0.4,
-        size.height * 0.1,
-        size.width + 10,
-        size.height * 0.35,
-      );
-
-    final road2 = Path()
-      ..moveTo(size.width * 0.3, -10)
-      ..quadraticBezierTo(
-        size.width * 0.6,
-        size.height * 0.5,
-        size.width * 0.75,
-        size.height + 10,
-      );
-
-    final road3 = Path()
-      ..moveTo(-10, size.height * 0.35)
-      ..quadraticBezierTo(
-        size.width * 0.5,
-        size.height * 0.7,
-        size.width + 10,
-        size.height * 0.9,
-      );
-
-    canvas.drawPath(road1, minorRoadPaint);
-    canvas.drawPath(road2, minorRoadPaint);
-    canvas.drawPath(road3, roadPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

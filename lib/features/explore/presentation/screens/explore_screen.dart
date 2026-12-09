@@ -1,42 +1,108 @@
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:atlas/app/theme/app_colors.dart';
+import 'package:atlas/app/theme/theme_provider.dart';
+import 'package:atlas/core/services/destination_service.dart';
 import 'package:atlas/shared/widgets/animated_navigation_bar.dart';
 
-class ExploreScreen extends StatelessWidget {
+// ============================================================
+// EXPLORE THEME HELPERS
+// ============================================================
+
+bool _isDarkMode(BuildContext context) {
+  return Theme.of(context).brightness == Brightness.dark;
+}
+
+Color _exploreSurface(BuildContext context) {
+  return _isDarkMode(context)
+      ? const Color(0xFF1B2A32)
+      : Colors.white;
+}
+
+Color _explorePrimaryText(BuildContext context) {
+  return _isDarkMode(context)
+      ? const Color(0xFFF1F5F6)
+      : AppColors.darkNavy;
+}
+
+Color _exploreSecondaryText(BuildContext context) {
+  return _isDarkMode(context)
+      ? const Color(0xFFB0BEC5)
+      : AppColors.textSecondary;
+}
+
+Color _exploreBorder(BuildContext context) {
+  return _isDarkMode(context)
+      ? const Color(0xFF344750)
+      : AppColors.border;
+}
+
+// ============================================================
+// EXPLORE SCREEN
+// ============================================================
+
+class ExploreScreen extends ConsumerWidget {
   const ExploreScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF7FCFC),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(35, 32, 35, 24),
-          child: const Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ExploreHeader(),
-              SizedBox(height: 20),
-              DestinationSearch(),
-              SizedBox(height: 18),
-              CategoryFilters(),
-              SizedBox(height: 24),
-              FeaturedDestination(),
-              SizedBox(height: 24),
-              PopularDestinations(),
-              SizedBox(height: 24),
-              ExploreInterests(),
-              SizedBox(height: 24),
-              AllDestinations(),
-            ],
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isDark = ref.watch(themeProvider);
+
+    final background = isDark
+        ? const Color(0xFF101C22)
+        : const Color(0xFFF7FCFC);
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: background,
+        statusBarIconBrightness:
+        isDark ? Brightness.light : Brightness.dark,
+        statusBarBrightness:
+        isDark ? Brightness.dark : Brightness.light,
+      ),
+      child: Theme(
+        data: isDark
+            ? ThemeData.dark().copyWith(
+          scaffoldBackgroundColor: background,
+          colorScheme: const ColorScheme.dark(
+            primary: Color(0xFF20AFAF),
+            surface: Color(0xFF1B2A32),
+          ),
+        )
+            : ThemeData.light(),
+        child: Scaffold(
+          backgroundColor: background,
+          body: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(35, 32, 35, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const ExploreHeader(),
+                  const SizedBox(height: 20),
+                  const DestinationSearch(),
+                  const SizedBox(height: 18),
+                  const CategoryFilters(),
+                  const SizedBox(height: 24),
+                  const FeaturedDestination(),
+                  const SizedBox(height: 24),
+                  PopularDestinations(),
+                  const SizedBox(height: 24),
+                  const ExploreInterests(),
+                  const SizedBox(height: 24),
+                  const AllDestinations(),
+                ],
+              ),
+            ),
+          ),
+          bottomNavigationBar: const AnimatedNavigationBar(
+            selectedIndex: 1,
           ),
         ),
-      ),
-      bottomNavigationBar: const AnimatedNavigationBar(
-        selectedIndex: 1,
       ),
     );
   }
@@ -57,7 +123,7 @@ class ExploreHeader extends StatelessWidget {
         Text(
           'Explore',
           style: TextStyle(
-            color: AppColors.darkNavy,
+            color: _explorePrimaryText(context),
             fontSize: 27,
             fontWeight: FontWeight.bold,
             letterSpacing: -0.5,
@@ -67,7 +133,7 @@ class ExploreHeader extends StatelessWidget {
         Text(
           'Discover extraordinary Destination',
           style: TextStyle(
-            color: AppColors.textSecondary,
+            color: _exploreSecondaryText(context),
             fontSize: 14,
             fontWeight: FontWeight.w400,
           ),
@@ -92,7 +158,7 @@ class DestinationSearch extends StatelessWidget {
           child: Container(
             height: 52,
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: _exploreSurface(context),
               borderRadius: BorderRadius.circular(30),
               boxShadow: [
                 BoxShadow(
@@ -103,15 +169,21 @@ class DestinationSearch extends StatelessWidget {
               ],
             ),
             child: TextField(
+              style: TextStyle(
+                color: _explorePrimaryText(context),
+                fontSize: 14,
+              ),
               decoration: InputDecoration(
                 hintText: 'Search destinations',
                 hintStyle: TextStyle(
-                  color: AppColors.textSecondary,
+                  color: _exploreSecondaryText(context),
                   fontSize: 14,
                 ),
                 prefixIcon: Icon(
                   Icons.search_rounded,
-                  color: Colors.grey.shade600,
+                  color: _isDarkMode(context)
+                      ? const Color(0xFFB0BEC5)
+                      : Colors.grey.shade600,
                   size: 21,
                 ),
                 border: InputBorder.none,
@@ -210,7 +282,7 @@ class _CategoryFiltersState extends State<CategoryFilters> {
               decoration: BoxDecoration(
                 color: isSelected
                     ? AppColors.secondary
-                    : Colors.white,
+                    : _exploreSurface(context),
                 borderRadius: BorderRadius.circular(30),
               ),
               child: Row(
@@ -229,7 +301,7 @@ class _CategoryFiltersState extends State<CategoryFilters> {
                     style: TextStyle(
                       color: isSelected
                           ? Colors.white
-                          : AppColors.textSecondary,
+                          : _exploreSecondaryText(context),
                       fontSize: 12,
                       fontWeight: isSelected
                           ? FontWeight.w600
@@ -271,202 +343,246 @@ class FeaturedDestination extends StatefulWidget {
 class _FeaturedDestinationState extends State<FeaturedDestination> {
   bool _isFavourite = false;
 
+  final DestinationService _destinationService =
+  DestinationService();
+
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.darkNavy.withValues(alpha: 0.08),
-            blurRadius: 16,
-            offset: const Offset(0, 5),
-          ),
-        ],
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            height: 210,
-            width: double.infinity,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Image.asset(
-                  'assets/images/Elle.png',
-                  fit: BoxFit.cover,
-                ),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.black.withValues(alpha: 0.10),
-                        Colors.transparent,
-                        Colors.black.withValues(alpha: 0.75),
-                      ],
-                    ),
-                  ),
-                ),
-                Positioned(
-                  top: 14,
-                  left: 12,
-                  child: Row(
-                    children: [
-                      _badge('FEATURED', Colors.teal.shade800),
-                      const SizedBox(width: 6),
-                      _badge(
-                        '✓ Offline Ready',
-                        const Color(0xFF173B4A)
-                            .withValues(alpha: 0.75),
-                      ),
-                    ],
-                  ),
-                ),
-                Positioned(
-                  top: 12,
-                  right: 12,
-                  child: Material(
-                    color: Colors.white.withValues(alpha: 0.9),
-                    shape: const CircleBorder(),
-                    child: IconButton(
-                      onPressed: () {
-                        setState(() {
-                          _isFavourite = !_isFavourite;
-                        });
-                      },
-                      icon: Icon(
-                        _isFavourite
-                            ? Icons.favorite_rounded
-                            : Icons.favorite_border_rounded,
-                        color: _isFavourite
-                            ? Colors.red
-                            : AppColors.darkNavy,
-                        size: 21,
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  left: 13,
-                  right: 13,
-                  bottom: 12,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.location_on_outlined,
-                            color: Color(0xFF7DE1D5),
-                            size: 15,
-                          ),
-                          const SizedBox(width: 3),
-                          const Expanded(
-                            child: Text(
-                              'Badulla District · Central Highlands',
-                              style: TextStyle(
-                                color: Color(0xFF7DE1D5),
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                          _rating(),
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      const Text(
-                        'Ella Sanctuary',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 22,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+    return StreamBuilder<List<Map<String, dynamic>>>(
+      stream: _destinationService.getDestinations(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Text(
+            'Could not load featured destination.',
+            style: TextStyle(
+              color: _exploreSecondaryText(context),
             ),
+          );
+        }
+
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const SizedBox(
+            height: 210,
+            child: Center(
+              child: CircularProgressIndicator(),
+            ),
+          );
+        }
+
+        final featuredDestinations = (snapshot.data ?? [])
+            .where(
+              (destination) => destination['isFeatured'] == true,
+        )
+            .toList();
+
+        if (featuredDestinations.isEmpty) {
+          return const SizedBox.shrink();
+        }
+
+        final destination = featuredDestinations.first;
+
+        return Container(
+          decoration: BoxDecoration(
+            color: _exploreSurface(context),
+            borderRadius: BorderRadius.circular(24),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.darkNavy.withValues(alpha: 0.08),
+                blurRadius: 16,
+                offset: const Offset(0, 5),
+              ),
+            ],
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 13),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Experience ethereal misty peaks, sweeping green tea plantations, and the world-famous scenic railway.',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: AppColors.textSecondary,
-                    fontSize: 13,
-                    height: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 13),
-                Row(
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                height: 210,
+                width: double.infinity,
+                child: Stack(
+                  fit: StackFit.expand,
                   children: [
-                    _tag('Scenic Rail'),
-                    const SizedBox(width: 7),
-                    _tag('Waterfalls'),
-                    const Spacer(),
-                    SizedBox(
-                      height: 36,
-                      child: ElevatedButton(
-                        onPressed: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Ella destination guide coming soon.',
-                              ),
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.darkNavy,
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                          minimumSize: const Size(0, 36),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 13,
+                    Image.network(
+                      destination['imageUrl']?.toString() ?? '',
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) {
+                        return const Center(
+                          child: Icon(
+                            Icons.image_not_supported_outlined,
                           ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(25),
-                          ),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'Explore Guide',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            SizedBox(width: 5),
-                            Icon(
-                              Icons.arrow_forward_rounded,
-                              size: 14,
-                            ),
+                        );
+                      },
+                    ),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.black.withValues(alpha: 0.10),
+                            Colors.transparent,
+                            Colors.black.withValues(alpha: 0.75),
                           ],
                         ),
                       ),
                     ),
+                    Positioned(
+                      top: 14,
+                      left: 12,
+                      child: Row(
+                        children: [
+                          _badge('FEATURED', Colors.teal.shade800),
+                          const SizedBox(width: 6),
+                          _badge(
+                            '✓ Offline Ready',
+                            const Color(0xFF173B4A)
+                                .withValues(alpha: 0.75),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Positioned(
+                      top: 12,
+                      right: 12,
+                      child: Material(
+                        color: Colors.white.withValues(alpha: 0.9),
+                        shape: const CircleBorder(),
+                        child: IconButton(
+                          onPressed: () {
+                            setState(() {
+                              _isFavourite = !_isFavourite;
+                            });
+                          },
+                          icon: Icon(
+                            _isFavourite
+                                ? Icons.favorite_rounded
+                                : Icons.favorite_border_rounded,
+                            color: _isFavourite
+                                ? Colors.red
+                                : AppColors.darkNavy,
+                            size: 21,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 13,
+                      right: 13,
+                      bottom: 12,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.location_on_outlined,
+                                color: Color(0xFF7DE1D5),
+                                size: 15,
+                              ),
+                              const SizedBox(width: 3),
+                              Expanded(
+                                child: Text(
+                                  destination['location']?.toString() ?? '',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Color(0xFF7DE1D5),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                              _rating(
+                                destination['rating']?.toString() ?? '0',
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            destination['name']?.toString() ?? '',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 22,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
-              ],
-            ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 13),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Experience ethereal misty peaks, sweeping green tea plantations, and the world-famous scenic railway.',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _exploreSecondaryText(context),
+                        fontSize: 13,
+                        height: 1.5,
+                      ),
+                    ),
+                    const SizedBox(height: 13),
+                    Row(
+                      children: [
+                        _tag(context, 'Scenic Rail'),
+                        const SizedBox(width: 7),
+                        _tag(context, 'Waterfalls'),
+                        const Spacer(),
+                        SizedBox(
+                          height: 36,
+                          child: ElevatedButton(
+                            onPressed: () {
+                              context.go(
+                                '/destination-details/${destination['id']}',
+                              );
+                            },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.darkNavy,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              minimumSize: const Size(0, 36),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 13,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(25),
+                              ),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Explore Guide',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                SizedBox(width: 5),
+                                Icon(
+                                  Icons.arrow_forward_rounded,
+                                  size: 14,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -491,7 +607,7 @@ class _FeaturedDestinationState extends State<FeaturedDestination> {
     );
   }
 
-  Widget _rating() {
+  Widget _rating(String rating) {
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: 8,
@@ -501,18 +617,18 @@ class _FeaturedDestinationState extends State<FeaturedDestination> {
         color: Colors.white.withValues(alpha: 0.22),
         borderRadius: BorderRadius.circular(20),
       ),
-      child: const Row(
+      child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
+          const Icon(
             Icons.star_rounded,
             color: Color(0xFF7DE1D5),
             size: 15,
           ),
-          SizedBox(width: 3),
+          const SizedBox(width: 3),
           Text(
-            '4.9 (1.2k)',
-            style: TextStyle(
+            rating,
+            style: const TextStyle(
               color: Colors.white,
               fontSize: 11,
               fontWeight: FontWeight.w600,
@@ -523,20 +639,24 @@ class _FeaturedDestinationState extends State<FeaturedDestination> {
     );
   }
 
-  Widget _tag(String label) {
+  Widget _tag(BuildContext context, String label) {
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: 9,
         vertical: 7,
       ),
       decoration: BoxDecoration(
-        color: const Color(0xFFE8F4FA),
+        color: _isDarkMode(context)
+            ? const Color(0xFF29434C)
+            : const Color(0xFFE8F4FA),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
         label,
-        style: const TextStyle(
-          color: Color(0xFF426779),
+        style: TextStyle(
+          color: _isDarkMode(context)
+              ? const Color(0xFFDCE7EA)
+              : const Color(0xFF426779),
           fontSize: 10,
           fontWeight: FontWeight.w500,
         ),
@@ -550,52 +670,10 @@ class _FeaturedDestinationState extends State<FeaturedDestination> {
 // ============================================================
 
 class PopularDestinations extends StatelessWidget {
-  const PopularDestinations({super.key});
+  PopularDestinations({super.key});
 
-  static const List<Map<String, String>> destinations = [
-    {
-      'name': 'Sigiriya Rock',
-      'location': 'Matale, Sri Lanka',
-      'image': 'assets/images/Sigiriya.png',
-      'rating': '4.9',
-    },
-    {
-      'name': 'Unawatuna Beach',
-      'location': 'Galle, Sri Lanka',
-      'image': 'assets/images/Unawattuna.png',
-      'rating': '4.8',
-    },
-    {
-      'name': 'Galle Fort',
-      'location': 'Galle, Sri Lanka',
-      'image': 'assets/images/Galle_Fort.png',
-      'rating': '4.8',
-    },
-    {
-      'name': 'Nuwara Eliya',
-      'location': 'Central Province, Sri Lanka',
-      'image': 'assets/images/Nuwareliya.png',
-      'rating': '4.9',
-    },
-    {
-      'name': 'Horton Plains',
-      'location': 'Nuwara Eliya, Sri Lanka',
-      'image': 'assets/images/Horton_Plains.png',
-      'rating': '4.9',
-    },
-    {
-      'name': 'Yala National Park',
-      'location': 'Southern Province, Sri Lanka',
-      'image': 'assets/images/Yala_National_Park.png',
-      'rating': '4.8',
-    },
-    {
-      'name': 'Diyaluma Falls',
-      'location': 'Badulla, Sri Lanka',
-      'image': 'assets/images/Diyaluma_Falls.png',
-      'rating': '4.9',
-    },
-  ];
+  final DestinationService _destinationService =
+  DestinationService();
 
   @override
   Widget build(BuildContext context) {
@@ -608,7 +686,7 @@ class PopularDestinations extends StatelessWidget {
               child: Text(
                 'Popular Destinations',
                 style: TextStyle(
-                  color: AppColors.darkNavy,
+                  color: _explorePrimaryText(context),
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
                 ),
@@ -635,20 +713,65 @@ class PopularDestinations extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 10),
-        SizedBox(
-          height: 205,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.only(bottom: 8),
-            itemCount: destinations.length,
-            separatorBuilder: (context, index) =>
-            const SizedBox(width: 12),
-            itemBuilder: (context, index) {
-              return _PopularDestinationCard(
-                destination: destinations[index],
+        StreamBuilder<List<Map<String, dynamic>>>(
+          stream: _destinationService.getDestinations(),
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return Text(
+                'Could not load popular destinations.',
+                style: TextStyle(
+                  color: _exploreSecondaryText(context),
+                ),
               );
-            },
-          ),
+            }
+
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const SizedBox(
+                height: 205,
+                child: Center(
+                  child: CircularProgressIndicator(),
+                ),
+              );
+            }
+
+            final destinations = (snapshot.data ?? [])
+                .where(
+                  (destination) => destination['isPopular'] == true,
+            )
+                .map((destination) => <String, String>{
+              'id': destination['id'].toString(),
+              'name': destination['name']?.toString() ?? '',
+              'location': destination['location']?.toString() ?? '',
+              'image': destination['imageUrl']?.toString() ?? '',
+              'rating': destination['rating']?.toString() ?? '0',
+            })
+                .toList();
+
+            if (destinations.isEmpty) {
+              return Text(
+                'No popular destinations available.',
+                style: TextStyle(
+                  color: _exploreSecondaryText(context),
+                ),
+              );
+            }
+
+            return SizedBox(
+              height: 205,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.only(bottom: 8),
+                itemCount: destinations.length,
+                separatorBuilder: (context, index) =>
+                const SizedBox(width: 12),
+                itemBuilder: (context, index) {
+                  return _PopularDestinationCard(
+                    destination: destinations[index],
+                  );
+                },
+              ),
+            );
+          },
         ),
       ],
     );
@@ -677,12 +800,12 @@ class _PopularDestinationCardState
 
     return GestureDetector(
       onTap: () {
-        context.go('/destination-details');
+        context.go('/destination-details/${destination['id']}');
       },
       child: Container(
         width: 165,
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: _exploreSurface(context),
           borderRadius: BorderRadius.circular(17),
           boxShadow: [
             BoxShadow(
@@ -702,9 +825,14 @@ class _PopularDestinationCardState
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Image.asset(
-                    destination['image']!,
+                  Image.network(
+                    destination['image'] ?? '',
                     fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) {
+                      return const Center(
+                        child: Icon(Icons.image_not_supported_outlined),
+                      );
+                    },
                   ),
                   Positioned(
                     top: 8,
@@ -748,7 +876,7 @@ class _PopularDestinationCardState
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: AppColors.darkNavy,
+                      color: _explorePrimaryText(context),
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
                     ),
@@ -768,7 +896,7 @@ class _PopularDestinationCardState
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: AppColors.textSecondary,
+                            color: _exploreSecondaryText(context),
                             fontSize: 9,
                           ),
                         ),
@@ -787,7 +915,7 @@ class _PopularDestinationCardState
                       Text(
                         destination['rating']!,
                         style: TextStyle(
-                          color: AppColors.darkNavy,
+                          color: _explorePrimaryText(context),
                           fontSize: 10,
                           fontWeight: FontWeight.w600,
                         ),
@@ -842,7 +970,7 @@ class ExploreInterests extends StatelessWidget {
         Text(
           'Explore by Interest',
           style: TextStyle(
-            color: AppColors.darkNavy,
+            color: _explorePrimaryText(context),
             fontSize: 18,
             fontWeight: FontWeight.bold,
           ),
@@ -968,74 +1096,24 @@ class _AllDestinationsState extends State<AllDestinations> {
   bool _isGridView = true;
   String _sortBy = 'Popular';
 
-  static const List<Map<String, String>> destinations = [
-    {
-      'name': 'Temple of the Tooth',
-      'location': 'Kandy, Sri Lanka',
-      'image': 'assets/images/Dalada_Maligawa.png',
-      'category': 'Culture',
-      'rating': '4.9',
-    },
-    {
-      'name': 'Ella',
-      'location': 'Badulla, Sri Lanka',
-      'image': 'assets/images/Elle.png',
-      'category': 'Nature',
-      'rating': '4.9',
-    },
-    {
-      'name': 'Galle Fort',
-      'location': 'Galle, Sri Lanka',
-      'image': 'assets/images/Galle_Fort.png',
-      'category': 'Heritage',
-      'rating': '4.8',
-    },
-    {
-      'name': 'Horton Plains',
-      'location': 'Nuwara Eliya, Sri Lanka',
-      'image': 'assets/images/Horton_Plains.png',
-      'category': 'Nature',
-      'rating': '4.9',
-    },
-    {
-      'name': 'Nuwara Eliya',
-      'location': 'Central Province, Sri Lanka',
-      'image': 'assets/images/Nuwareliya.png',
-      'category': 'Nature',
-      'rating': '4.8',
-    },
-    {
-      'name': 'Sigiriya',
-      'location': 'Matale, Sri Lanka',
-      'image': 'assets/images/Sigiriya.png',
-      'category': 'Heritage',
-      'rating': '4.9',
-    },
-    {
-      'name': 'Unawatuna',
-      'location': 'Galle, Sri Lanka',
-      'image': 'assets/images/Unawattuna.png',
-      'category': 'Beach',
-      'rating': '4.8',
-    },
-    {
-      'name': 'Yala National Park',
-      'location': 'Southern Province, Sri Lanka',
-      'image': 'assets/images/Yala_National_Park.png',
-      'category': 'Wildlife',
-      'rating': '4.8',
-    },
-    {
-      'name': 'Diyaluma Falls',
-      'location': 'Badulla, Sri Lanka',
-      'image': 'assets/images/Diyaluma_Falls.png',
-      'category': 'Adventure',
-      'rating': '4.9',
-    },
-  ];
+  final DestinationService _destinationService =
+  DestinationService();
 
-  List<Map<String, String>> get _sortedDestinations {
-    final result = List<Map<String, String>>.from(destinations);
+  List<Map<String, String>> _prepareDestinations(
+      List<Map<String, dynamic>> documents,
+      ) {
+    final result = documents.map((destination) {
+      return <String, String>{
+        'id': destination['id']?.toString() ?? '',
+        'name': destination['name']?.toString() ?? '',
+        'location': destination['location']?.toString() ?? '',
+        'image': destination['imageUrl']?.toString() ?? '',
+        'category': destination['category']?.toString() ?? '',
+        'rating': destination['rating']?.toString() ?? '0',
+        'isPopular':
+        destination['isPopular'] == true ? 'true' : 'false',
+      };
+    }).toList();
 
     if (_sortBy == 'Name') {
       result.sort(
@@ -1043,8 +1121,17 @@ class _AllDestinationsState extends State<AllDestinations> {
       );
     } else if (_sortBy == 'Rating') {
       result.sort(
-            (a, b) => b['rating']!.compareTo(a['rating']!),
+            (a, b) =>
+            (double.tryParse(b['rating']!) ?? 0)
+                .compareTo(double.tryParse(a['rating']!) ?? 0),
       );
+    } else {
+      result.sort((a, b) {
+        final aPopular = a['isPopular'] == 'true';
+        final bPopular = b['isPopular'] == 'true';
+
+        return (bPopular ? 1 : 0).compareTo(aPopular ? 1 : 0);
+      });
     }
 
     return result;
@@ -1052,139 +1139,189 @@ class _AllDestinationsState extends State<AllDestinations> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
+    return StreamBuilder<List<Map<String, dynamic>>>(
+      stream: _destinationService.getDestinations(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
               child: Text(
-                'All Destinations',
+                'Could not load destinations.',
                 style: TextStyle(
-                  color: AppColors.darkNavy,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
+                  color: _exploreSecondaryText(context),
                 ),
               ),
             ),
-            _viewButton(
-              icon: Icons.grid_view_rounded,
-              selected: _isGridView,
-              onTap: () {
-                setState(() {
-                  _isGridView = true;
-                });
-              },
+          );
+        }
+
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.all(25),
+              child: CircularProgressIndicator(),
             ),
-            const SizedBox(width: 5),
-            _viewButton(
-              icon: Icons.view_list_rounded,
-              selected: !_isGridView,
-              onTap: () {
-                setState(() {
-                  _isGridView = false;
-                });
-              },
+          );
+        }
+
+        final destinations = _prepareDestinations(
+          snapshot.data ?? [],
+        );
+
+        if (destinations.isEmpty) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text(
+                'No destinations available.',
+                style: TextStyle(
+                  color: _exploreSecondaryText(context),
+                ),
+              ),
             ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Row(
+          );
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(
-              Icons.sort_rounded,
-              color: AppColors.secondary,
-              size: 18,
-            ),
-            const SizedBox(width: 7),
-            Text(
-              'Sort by:',
-              style: TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 12,
-              ),
-            ),
-            const SizedBox(width: 5),
-            DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: _sortBy,
-                icon: Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  color: AppColors.secondary,
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'All Destinations',
+                    style: TextStyle(
+                      color: _explorePrimaryText(context),
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
-                style: TextStyle(
-                  color: AppColors.darkNavy,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-                items: const [
-                  DropdownMenuItem(
-                    value: 'Popular',
-                    child: Text('Popular'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'Name',
-                    child: Text('Name'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'Rating',
-                    child: Text('Rating'),
-                  ),
-                ],
-                onChanged: (value) {
-                  if (value != null) {
+                _viewButton(
+                  context: context,
+                  icon: Icons.grid_view_rounded,
+                  selected: _isGridView,
+                  onTap: () {
                     setState(() {
-                      _sortBy = value;
+                      _isGridView = true;
                     });
-                  }
-                },
-              ),
-            ),
-            const Spacer(),
-            Text(
-              '${_sortedDestinations.length} destinations',
-              style: TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 11,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        if (_isGridView)
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: _sortedDestinations.length,
-            gridDelegate:
-            const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
-              mainAxisExtent: 205,
-            ),
-            itemBuilder: (context, index) {
-              return _DestinationCard(
-                destination: _sortedDestinations[index],
-              );
-            },
-          )
-        else
-          Column(
-            children: _sortedDestinations.map((destination) {
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: _DestinationListCard(
-                  destination: destination,
+                  },
                 ),
-              );
-            }).toList(),
-          ),
-      ],
+                const SizedBox(width: 5),
+                _viewButton(
+                  context: context,
+                  icon: Icons.view_list_rounded,
+                  selected: !_isGridView,
+                  onTap: () {
+                    setState(() {
+                      _isGridView = false;
+                    });
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Icon(
+                  Icons.sort_rounded,
+                  color: AppColors.secondary,
+                  size: 18,
+                ),
+                const SizedBox(width: 7),
+                Text(
+                  'Sort by:',
+                  style: TextStyle(
+                    color: _exploreSecondaryText(context),
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(width: 5),
+                DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    value: _sortBy,
+                    dropdownColor: _exploreSurface(context),
+                    icon: Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      color: AppColors.secondary,
+                    ),
+                    style: TextStyle(
+                      color: _explorePrimaryText(context),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'Popular',
+                        child: Text('Popular'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'Name',
+                        child: Text('Name'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'Rating',
+                        child: Text('Rating'),
+                      ),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) {
+                        setState(() {
+                          _sortBy = value;
+                        });
+                      }
+                    },
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  '${destinations.length} destinations',
+                  style: TextStyle(
+                    color: _exploreSecondaryText(context),
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (_isGridView)
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: destinations.length,
+                gridDelegate:
+                const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                  mainAxisExtent: 205,
+                ),
+                itemBuilder: (context, index) {
+                  return _DestinationCard(
+                    destination: destinations[index],
+                  );
+                },
+              )
+            else
+              Column(
+                children: destinations.map((destination) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _DestinationListCard(
+                      destination: destination,
+                    ),
+                  );
+                }).toList(),
+              ),
+          ],
+        );
+      },
     );
   }
 
   Widget _viewButton({
+    required BuildContext context,
     required IconData icon,
     required bool selected,
     required VoidCallback onTap,
@@ -1198,12 +1335,12 @@ class _AllDestinationsState extends State<AllDestinations> {
         decoration: BoxDecoration(
           color: selected
               ? AppColors.secondary
-              : Colors.white,
+              : _exploreSurface(context),
           borderRadius: BorderRadius.circular(9),
           border: Border.all(
             color: selected
                 ? AppColors.secondary
-                : AppColors.border,
+                : _exploreBorder(context),
           ),
         ),
         child: Icon(
@@ -1211,7 +1348,7 @@ class _AllDestinationsState extends State<AllDestinations> {
           size: 18,
           color: selected
               ? Colors.white
-              : AppColors.textSecondary,
+              : _exploreSecondaryText(context),
         ),
       ),
     );
@@ -1243,11 +1380,11 @@ class _DestinationCardState extends State<_DestinationCard> {
 
     return GestureDetector(
       onTap: () {
-        _showMessage(context, destination['name']!);
+        context.go('/destination-details/${destination['id']}');
       },
       child: Container(
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: _exploreSurface(context),
           borderRadius: BorderRadius.circular(17),
           boxShadow: [
             BoxShadow(
@@ -1266,9 +1403,14 @@ class _DestinationCardState extends State<_DestinationCard> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Image.asset(
-                    destination['image']!,
+                  Image.network(
+                    destination['image'] ?? '',
                     fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) {
+                      return const Center(
+                        child: Icon(Icons.image_not_supported_outlined),
+                      );
+                    },
                   ),
                   Positioned(
                     top: 7,
@@ -1288,7 +1430,7 @@ class _DestinationCardState extends State<_DestinationCard> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: AppColors.darkNavy,
+                      color: _explorePrimaryText(context),
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
                     ),
@@ -1299,7 +1441,7 @@ class _DestinationCardState extends State<_DestinationCard> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: AppColors.textSecondary,
+                      color: _exploreSecondaryText(context),
                       fontSize: 9,
                     ),
                   ),
@@ -1315,7 +1457,7 @@ class _DestinationCardState extends State<_DestinationCard> {
                       Text(
                         destination['rating']!,
                         style: TextStyle(
-                          color: AppColors.darkNavy,
+                          color: _explorePrimaryText(context),
                           fontSize: 10,
                           fontWeight: FontWeight.w600,
                         ),
@@ -1384,25 +1526,32 @@ class _DestinationListCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: () {
-        _showMessage(context, destination['name']!);
+        context.go('/destination-details/${destination['id']}');
       },
       child: Container(
         height: 105,
         padding: const EdgeInsets.all(9),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: _exploreSurface(context),
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.border),
+          border: Border.all(
+            color: _exploreBorder(context),
+          ),
         ),
         child: Row(
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(11),
-              child: Image.asset(
+              child: Image.network(
                 destination['image']!,
                 width: 95,
                 height: double.infinity,
                 fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) {
+                  return const Center(
+                    child: Icon(Icons.image_not_supported_outlined),
+                  );
+                },
               ),
             ),
             const SizedBox(width: 12),
@@ -1416,19 +1565,18 @@ class _DestinationListCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: AppColors.darkNavy,
+                      color: _explorePrimaryText(context),
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   const SizedBox(height: 5),
                   Text(
-                    destination['location']!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: AppColors.textSecondary,
-                      fontSize: 10,
+                    destination['location']?.toString() ?? '',
+                    style: const TextStyle(
+                      color: Color(0xFF7DE1D5),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                   const SizedBox(height: 5),
@@ -1443,7 +1591,7 @@ class _DestinationListCard extends StatelessWidget {
                       Text(
                         destination['rating']!,
                         style: TextStyle(
-                          color: AppColors.darkNavy,
+                          color: _explorePrimaryText(context),
                           fontSize: 10,
                           fontWeight: FontWeight.w600,
                         ),
@@ -1463,17 +1611,4 @@ class _DestinationListCard extends StatelessWidget {
       ),
     );
   }
-}
-
-// ============================================================
-// SHARED MESSAGE HELPER
-// ============================================================
-
-void _showMessage(BuildContext context, String name) {
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text('$name destination guide coming soon.'),
-      behavior: SnackBarBehavior.floating,
-    ),
-  );
 }

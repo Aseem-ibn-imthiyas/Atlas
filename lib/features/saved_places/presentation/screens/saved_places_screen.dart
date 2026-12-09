@@ -1,6 +1,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:atlas/core/services/saved_places_service.dart';
 
 class SavedPlacesScreen extends StatefulWidget {
   const SavedPlacesScreen({super.key});
@@ -13,11 +14,20 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   static const Color _navy = Color(0xFF173B4A);
   static const Color _teal = Color(0xFF087F70);
   static const Color _turquoise = Color(0xFF38C6C7);
-  static const Color _background = Color(0xFFF7FCFC);
   static const Color _muted = Color(0xFF82949D);
   static const Color _lightBlue = Color(0xFFEAF6FD);
 
   final TextEditingController _searchController = TextEditingController();
+
+  final SavedPlacesService _savedPlacesService = SavedPlacesService();
+
+  late final Stream<List<Map<String, dynamic>>> _savedPlacesStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _savedPlacesStream = _savedPlacesService.getSavedDestinations();
+  }
 
   int _selectedCategory = 0;
   String _sortBy = 'Recently Saved';
@@ -30,89 +40,38 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     'Adventure',
   ];
 
-  final List<_SavedPlace> _places = [
-    _SavedPlace(
-      name: 'Nine Arch Bridge',
-      category: 'Nature & Landmark',
-      location: 'Ella, Sri Lanka',
-      description:
-      'A famous colonial stone viaduct framed by rolling emerald tea estates, mist-covered hills and lush scenery.',
-      image: 'assets/images/Elle.png',
-      rating: '4.9',
-      reviews: '1.2k',
-      saved: true,
-      offline: true,
-    ),
-    _SavedPlace(
-      name: 'Sigiriya Lion Rock Fortress',
-      category: 'Historical Citadel',
-      location: 'Sigiriya Rock, Sri Lanka',
-      description:
-      '5th-century ancient palace citadel built atop a dramatic 200-meter sheer monolithic rock.',
-      image: 'assets/images/Sigiriya.png',
-      rating: '4.9',
-      reviews: '3.4k',
-      saved: true,
-      offline: true,
-    ),
-    _SavedPlace(
-      name: 'Mirissa Palm Coconut Hill & Bay',
-      category: 'Beaches & Marine',
-      location: 'Mirissa, Southern Province',
-      description:
-      'Crescent golden beach known for peaceful offshore whale watching, coral reefs and beautiful sunsets.',
-      image: 'assets/images/Galle_Fort.png',
-      rating: '4.8',
-      reviews: '890',
-      saved: true,
-      offline: true,
-    ),
-    _SavedPlace(
-      name: 'Diyaluma Falls Natural Pools',
-      category: 'Nature & Waterfalls',
-      location: 'Koslanda, Badulla District',
-      description:
-      'Second-highest waterfall in Sri Lanka featuring thrilling multi-tier natural infinity rock pools.',
-      image: 'assets/images/Diyaluma_Falls.png',
-      rating: '4.9',
-      reviews: '640',
-      saved: true,
-      offline: true,
-    ),
-  ];
-
-  List<_SavedPlace> get _filteredPlaces {
+  List<_SavedPlace> _filteredPlaces(List<_SavedPlace> source) {
     final query = _searchController.text.trim().toLowerCase();
 
-    final results = _places.where((place) {
+    final results = source.where((place) {
       final matchesSearch = query.isEmpty ||
           place.name.toLowerCase().contains(query) ||
           place.location.toLowerCase().contains(query) ||
           place.category.toLowerCase().contains(query);
 
       final selected = _categories[_selectedCategory];
+      final category = place.category.toLowerCase();
 
       final matchesCategory = selected == 'All' ||
           (selected == 'Nature' &&
-              (place.category.toLowerCase().contains('nature') ||
-                  place.category.toLowerCase().contains('waterfall'))) ||
-          (selected == 'Beaches' &&
-              place.category.toLowerCase().contains('beach')) ||
+              (category.contains('nature') ||
+                  category.contains('waterfall'))) ||
+          (selected == 'Beaches' && category.contains('beach')) ||
           (selected == 'Culture' &&
-              place.category.toLowerCase().contains('historical')) ||
+              (category.contains('historical') ||
+                  category.contains('culture') ||
+                  category.contains('heritage'))) ||
           (selected == 'Adventure' &&
-              (place.category.toLowerCase().contains('adventure') ||
-                  place.category.toLowerCase().contains('nature')));
+              (category.contains('adventure') ||
+                  category.contains('nature')));
 
-      return matchesSearch && matchesCategory && place.saved;
+      return matchesSearch && matchesCategory;
     }).toList();
 
     if (_sortBy == 'Alphabetical') {
       results.sort((a, b) => a.name.compareTo(b.name));
     } else if (_sortBy == 'Rating') {
-      results.sort(
-            (a, b) => double.parse(b.rating).compareTo(double.parse(a.rating)),
-      );
+      results.sort((a, b) => b.rating.compareTo(a.rating));
     }
 
     return results;
@@ -124,25 +83,33 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     super.dispose();
   }
 
-  void _toggleBookmark(_SavedPlace place) {
-    setState(() {
-      place.saved = !place.saved;
-    });
+  Future<void> _toggleBookmark(_SavedPlace place) async {
+    try {
+      await _savedPlacesService.removeDestination(place.id);
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          place.saved
-              ? '${place.name} saved successfully'
-              : '${place.name} removed from saved places',
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${place.name} removed from saved places',
+          ),
+          duration: const Duration(seconds: 2),
         ),
-        duration: const Duration(seconds: 2),
-      ),
-    );
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to remove saved place.'),
+        ),
+      );
+    }
   }
 
   void _openDetails(_SavedPlace place) {
-    context.push('/destination-details');
+    context.push('/destination-details/${place.id}');
   }
 
   void _addToTrip(_SavedPlace place) {
@@ -189,29 +156,35 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  ...[
-                    'Recently Saved',
-                    'Alphabetical',
-                    'Rating',
-                  ].map((option) {
-                    return RadioListTile<String>(
-                      contentPadding: EdgeInsets.zero,
-                      activeColor: _teal,
-                      title: Text(
-                        option,
-                        style: const TextStyle(fontSize: 14),
-                      ),
-                      value: option,
-                      groupValue: _sortBy,
-                      onChanged: (value) {
-                        if (value != null) {
-                          setSheetState(() => _sortBy = value);
-                          setState(() => _sortBy = value);
-                          Navigator.pop(context);
-                        }
-                      },
-                    );
-                  }),
+                  RadioGroup<String>(
+                    groupValue: _sortBy,
+                    onChanged: (value) {
+                      if (value != null) {
+                        setSheetState(() => _sortBy = value);
+                        setState(() => _sortBy = value);
+                        Navigator.pop(context);
+                      }
+                    },
+                    child: Column(
+                      children: [
+                        ...[
+                          'Recently Saved',
+                          'Alphabetical',
+                          'Rating',
+                        ].map((option) {
+                          return RadioListTile<String>(
+                            contentPadding: EdgeInsets.zero,
+                            activeColor: _teal,
+                            title: Text(
+                              option,
+                              style: const TextStyle(fontSize: 14),
+                            ),
+                            value: option,
+                          );
+                        }),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             );
@@ -223,79 +196,110 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final places = _filteredPlaces;
+    return StreamBuilder<List<Map<String, dynamic>>>(
+      stream: _savedPlacesStream,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            backgroundColor: Colors.white,
+            body: Center(
+              child: CircularProgressIndicator(),
+            ),
+          );
+        }
 
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
-        child: CustomScrollView(
-          slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(35, 32, 35, 20),
-              sliver: SliverList(
-                delegate: SliverChildListDelegate([
-                  _buildHeader(),
-                  const SizedBox(height: 29),
-                  _buildSearchBar(),
-                  const SizedBox(height: 39),
-                  _buildCategories(),
-                  const SizedBox(height: 32),
-                  _buildSortRow(places.length),
-                  const SizedBox(height: 18),
-                ]),
+        if (snapshot.hasError) {
+          return Scaffold(
+            backgroundColor: Colors.white,
+            body: Center(
+              child: Text(
+                'Failed to load saved places: ${snapshot.error}',
               ),
             ),
-            if (places.isEmpty)
-              const SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.bookmark_border,
-                        size: 48,
-                        color: _muted,
-                      ),
-                      SizedBox(height: 12),
-                      Text(
-                        'No saved places found',
-                        style: TextStyle(
-                          color: _navy,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      SizedBox(height: 5),
-                      Text(
-                        'Try another search or category.',
-                        style: TextStyle(
-                          color: _muted,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
+          );
+        }
+
+        final savedData = snapshot.data ?? [];
+
+        final allPlaces = savedData
+            .map((data) => _SavedPlace.fromMap(data))
+            .toList();
+
+        final places = _filteredPlaces(allPlaces);
+
+        return Scaffold(
+          backgroundColor: Colors.white,
+          body: SafeArea(
+            child: CustomScrollView(
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(35, 32, 35, 20),
+                  sliver: SliverList(
+                    delegate: SliverChildListDelegate([
+                      _buildHeader(),
+                      const SizedBox(height: 29),
+                      _buildSearchBar(),
+                      const SizedBox(height: 39),
+                      _buildCategories(),
+                      const SizedBox(height: 32),
+                      _buildSortRow(places.length),
+                      const SizedBox(height: 18),
+                    ]),
                   ),
                 ),
-              )
-            else
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(35, 0, 35, 25),
-                sliver: SliverList(
-                  delegate: SliverChildBuilderDelegate(
-                        (context, index) {
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 16),
-                        child: _buildPlaceCard(places[index]),
-                      );
-                    },
-                    childCount: places.length,
+                if (places.isEmpty)
+                  const SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.bookmark_border,
+                            size: 48,
+                            color: _muted,
+                          ),
+                          SizedBox(height: 12),
+                          Text(
+                            'No saved places found',
+                            style: TextStyle(
+                              color: _navy,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          SizedBox(height: 5),
+                          Text(
+                            'Try another search or category.',
+                            style: TextStyle(
+                              color: _muted,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                else
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(35, 0, 35, 25),
+                    sliver: SliverList(
+                      delegate: SliverChildBuilderDelegate(
+                            (context, index) {
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 16),
+                            child: _buildPlaceCard(places[index]),
+                          );
+                        },
+                        childCount: places.length,
+                      ),
+                    ),
                   ),
-                ),
-              ),
-          ],
-        ),
-      ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -440,7 +444,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: _categories.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 9),
+        separatorBuilder: (_, _) => const SizedBox(width: 9),
         itemBuilder: (context, index) {
           final selected = _selectedCategory == index;
 
@@ -648,10 +652,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
             borderRadius: const BorderRadius.vertical(
               top: Radius.circular(19),
             ),
-            child: Image.asset(
+            child: Image.network(
               place.image,
               fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => Container(
+              errorBuilder: (_, _, _) => Container(
                 color: _lightBlue,
                 child: const Icon(
                   Icons.image_outlined,
@@ -778,6 +782,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
 }
 
 class _SavedPlace {
+  final String id;
   final String name;
   final String category;
   final String location;
@@ -789,6 +794,7 @@ class _SavedPlace {
   bool saved;
 
   _SavedPlace({
+    required this.id,
     required this.name,
     required this.category,
     required this.location,
@@ -799,4 +805,20 @@ class _SavedPlace {
     required this.saved,
     required this.offline,
   });
+
+  factory _SavedPlace.fromMap(Map<String, dynamic> data) {
+    return _SavedPlace(
+      id: data['id']?.toString() ?? '',
+      name: data['name']?.toString() ?? 'Unknown Destination',
+      category: data['category']?.toString() ?? 'Destination',
+      location: data['location']?.toString() ?? '',
+      description: data['description']?.toString() ??
+          'No description available.',
+      image: data['imageUrl']?.toString() ?? '',
+      rating: (data['rating'] ?? 0).toString(),
+      reviews: (data['reviewCount'] ?? '—').toString(),
+      saved: true,
+      offline: false,
+    );
+  }
 }

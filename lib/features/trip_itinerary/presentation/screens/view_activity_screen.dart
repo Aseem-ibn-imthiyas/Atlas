@@ -1,9 +1,15 @@
-
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:atlas/core/services/activity_service.dart';
+import 'package:atlas/core/services/trip_service.dart';
 
 class ViewActivityScreen extends StatefulWidget {
-  const ViewActivityScreen({super.key});
+  final String activityId;
+
+  const ViewActivityScreen({
+    super.key,
+    required this.activityId,
+  });
 
   @override
   State<ViewActivityScreen> createState() => _ViewActivityScreenState();
@@ -13,26 +19,130 @@ class _ViewActivityScreenState extends State<ViewActivityScreen> {
   static const Color _primary = Color(0xFF087568);
   static const Color _navy = Color(0xFF102D38);
   static const Color _muted = Color(0xFF75838A);
-  static const Color _softBlue = Color(0xFFE8F5FC);
+
+  String _tripName = 'Loading trip...';
 
   bool _showFullDescription = false;
-  int _currentPhoto = 1;
+  bool _isLoading = true;
+  String? _loadError;
 
-  final String _description =
-      'Visit the famous colonial railway viaduct, The morning blue express train traverse the bridge and take photos amongst the verdant tea plantations. Enjoy the peaceful atmosphere, beautiful surrounding mountains and breathtaking views of Ella.';
+  String _name = '';
+  String _category = 'Activity';
+  String _location = '';
+  String _description = '';
+  String _status = 'Planned';
+  String _startTime = '';
+  String _endTime = '';
+  String _duration = '';
+  String _cost = '0';
+  String _tripId = '';
+  int _day = 1;
 
-  final String _personalNotes =
-      'Bring a camera with wide-angle lens, wear comfortable walking shoes for tea trail dirt paths, and carry 1,500 LKR for entry / coconut refreshments.';
-
-  void _openFullItinerary() {
-    context.push('/trip-itinerary');
+  @override
+  void initState() {
+    super.initState();
+    _loadActivity();
   }
 
-  void _openMaps() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Map navigation will be available soon.'),
-      ),
+  Future<void> _loadActivity() async {
+    try {
+      final activity = await ActivityService().getActivity(
+        widget.activityId,
+      );
+
+      final tripId = activity['tripId']?.toString() ?? '';
+
+      Map<String, dynamic>? trip;
+
+      if (tripId.isNotEmpty) {
+        try {
+          trip = await TripService().getTrip(tripId);
+        } catch (_) {
+          // Keep activity details available if trip loading fails.
+        }
+      }
+
+      if (!mounted) return;
+
+      final startTime = activity['startTime']?.toString() ?? '';
+      final endTime = activity['endTime']?.toString() ?? '';
+
+      setState(() {
+        _name = activity['name']?.toString() ?? '';
+        _category = activity['category']?.toString() ?? 'Activity';
+        _location = activity['location']?.toString() ?? '';
+        _description = activity['description']?.toString() ?? '';
+        _status = activity['status']?.toString() ?? 'Planned';
+        _startTime = startTime;
+        _endTime = endTime;
+        _duration = _calculateDuration(startTime, endTime);
+        _cost = activity['cost']?.toString() ?? '0';
+        _tripId = tripId;
+        _tripName = trip?['tripName']?.toString() ?? 'Trip not found';
+        _day = (activity['day'] as num?)?.toInt() ?? 1;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _loadError = 'Unable to load activity details.';
+        _isLoading = false;
+      });
+    }
+  }
+
+  int? _timeToMinutes(String value) {
+    try {
+      final parts = value.trim().split(' ');
+      final timeParts = parts[0].split(':');
+
+      int hour = int.parse(timeParts[0]);
+      final minute = int.parse(timeParts[1]);
+
+      if (parts.length > 1) {
+        final period = parts[1].toUpperCase();
+
+        if (period == 'PM' && hour != 12) {
+          hour += 12;
+        } else if (period == 'AM' && hour == 12) {
+          hour = 0;
+        }
+      }
+
+      return hour * 60 + minute;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _calculateDuration(String start, String end) {
+    final startMinutes = _timeToMinutes(start);
+    final endMinutes = _timeToMinutes(end);
+
+    if (startMinutes == null || endMinutes == null) {
+      return 'Not specified';
+    }
+
+    final difference = endMinutes - startMinutes;
+
+    if (difference <= 0) {
+      return 'Not specified';
+    }
+
+    final hours = difference ~/ 60;
+    final minutes = difference % 60;
+
+    if (hours == 0) return '${minutes}m';
+    if (minutes == 0) return '${hours}h';
+
+    return '${hours}h ${minutes}m';
+  }
+
+  void _openFullItinerary() {
+    context.push(
+      '/trip-itinerary',
+      extra: _tripId,
     );
   }
 
@@ -81,6 +191,51 @@ class _ViewActivityScreenState extends State<ViewActivityScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_isLoading) {
+      return const Scaffold(
+        backgroundColor: Colors.white,
+        body: Center(
+          child: CircularProgressIndicator(
+            color: _primary,
+          ),
+        ),
+      );
+    }
+
+    if (_loadError != null) {
+      return Scaffold(
+        backgroundColor: Colors.white,
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.error_outline,
+                  size: 45,
+                  color: Colors.red,
+                ),
+                const SizedBox(height: 12),
+                Text(_loadError!),
+                const SizedBox(height: 16),
+                ElevatedButton(
+                  onPressed: () {
+                    setState(() {
+                      _isLoading = true;
+                      _loadError = null;
+                    });
+                    _loadActivity();
+                  },
+                  child: const Text('Try Again'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
@@ -198,17 +353,17 @@ class _ViewActivityScreenState extends State<ViewActivityScreen> {
                   color: _primary,
                   borderRadius: BorderRadius.circular(20),
                 ),
-                child: const Row(
+                child: Row(
                   children: [
-                    Icon(
+                    const Icon(
                       Icons.photo_camera_outlined,
                       size: 12,
                       color: Colors.white,
                     ),
-                    SizedBox(width: 4),
+                    const SizedBox(width: 4),
                     Text(
-                      'Sightseeing',
-                      style: TextStyle(
+                      _category,
+                      style: const TextStyle(
                         fontSize: 11,
                         color: Colors.white,
                         fontWeight: FontWeight.w700,
@@ -315,9 +470,9 @@ class _ViewActivityScreenState extends State<ViewActivityScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'Visit Nine Arch Bridge',
-          style: TextStyle(
+        Text(
+          _name,
+          style: const TextStyle(
             fontSize: 25,
             fontWeight: FontWeight.w800,
             color: _navy,
@@ -325,19 +480,23 @@ class _ViewActivityScreenState extends State<ViewActivityScreen> {
           ),
         ),
         const SizedBox(height: 8),
-        const Row(
+        Row(
           children: [
-            Icon(
+            const Icon(
               Icons.location_on_outlined,
               size: 16,
               color: _primary,
             ),
-            SizedBox(width: 4),
-            Text(
-              'Demodara, Ella, Sri Lanka',
-              style: TextStyle(
-                fontSize: 13,
-                color: Color(0xFF536067),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text(
+                _location.isEmpty
+                    ? 'Location not specified'
+                    : _location,
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: Color(0xFF536067),
+                ),
               ),
             ),
           ],
@@ -352,7 +511,7 @@ class _ViewActivityScreenState extends State<ViewActivityScreen> {
             ),
             SizedBox(width: 5),
             Text(
-              'Saturday, 12 Dec 2026',
+              'Activity date',
               style: TextStyle(
                 fontSize: 13,
                 color: Color(0xFF536067),
@@ -364,14 +523,14 @@ class _ViewActivityScreenState extends State<ViewActivityScreen> {
         Row(
           children: [
             _informationBadge(
-              label: 'Planned',
+              label: _status,
               background: const Color(0xFF9BF0E2),
               foreground: const Color(0xFF006F63),
               icon: Icons.circle,
             ),
             const SizedBox(width: 8),
             _informationBadge(
-              label: '1h 30m',
+              label: _duration,
               background: const Color(0xFFDDF0FC),
               foreground: const Color(0xFF476575),
               icon: Icons.access_time_rounded,
@@ -443,7 +602,7 @@ class _ViewActivityScreenState extends State<ViewActivityScreen> {
                 ),
               ),
               const Text(
-                'Morning slot',
+                'Activity timing',
                 style: TextStyle(
                   fontSize: 10,
                   color: Color(0xFF58646A),
@@ -454,11 +613,11 @@ class _ViewActivityScreenState extends State<ViewActivityScreen> {
           const SizedBox(height: 23),
           Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    const Text(
                       'START TIME',
                       style: TextStyle(
                         fontSize: 10,
@@ -466,10 +625,10 @@ class _ViewActivityScreenState extends State<ViewActivityScreen> {
                         fontWeight: FontWeight.w500,
                       ),
                     ),
-                    SizedBox(height: 3),
+                    const SizedBox(height: 3),
                     Text(
-                      '08:30 AM',
-                      style: TextStyle(
+                      _startTime,
+                      style: const TextStyle(
                         fontSize: 16,
                         color: _navy,
                         fontWeight: FontWeight.w800,
@@ -478,49 +637,32 @@ class _ViewActivityScreenState extends State<ViewActivityScreen> {
                   ],
                 ),
               ),
-              const Expanded(
-                child: Row(
+              Expanded(
+                child: Column(
                   children: [
-                    Icon(
-                      Icons.circle,
-                      size: 9,
-                      color: _primary,
-                    ),
-                    SizedBox(width: 5),
-                    Expanded(
-                      child: Column(
-                        children: [
-                          Text(
-                            '1h 30m',
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: _primary,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          SizedBox(height: 2),
-                          Divider(
-                            color: _primary,
-                            thickness: 1.2,
-                            height: 2,
-                          ),
-                        ],
+                    Text(
+                      _duration,
+                      style: const TextStyle(
+                        fontSize: 10,
+                        color: _primary,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                    Icon(
-                      Icons.arrow_forward_rounded,
-                      size: 17,
+                    const SizedBox(height: 2),
+                    const Divider(
                       color: _primary,
+                      thickness: 1.2,
+                      height: 2,
                     ),
                   ],
                 ),
               ),
               const SizedBox(width: 9),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text(
+                    const Text(
                       'END TIME',
                       style: TextStyle(
                         fontSize: 10,
@@ -528,10 +670,10 @@ class _ViewActivityScreenState extends State<ViewActivityScreen> {
                         fontWeight: FontWeight.w500,
                       ),
                     ),
-                    SizedBox(height: 3),
+                    const SizedBox(height: 3),
                     Text(
-                      '10:00 AM',
-                      style: TextStyle(
+                      _endTime,
+                      style: const TextStyle(
                         fontSize: 16,
                         color: _navy,
                         fontWeight: FontWeight.w800,
@@ -553,7 +695,7 @@ class _ViewActivityScreenState extends State<ViewActivityScreen> {
               SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'Calculated duration · Optimal morning photography',
+                  'Calculated activity duration',
                   style: TextStyle(
                     fontSize: 11,
                     color: Color(0xFF68757B),
@@ -594,32 +736,33 @@ class _ViewActivityScreenState extends State<ViewActivityScreen> {
           const SizedBox(height: 12),
           Row(
             children: [
-              const Expanded(
-                child: Column(
+              Expanded(
+                child:Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Ella Adventure',
+                    const Text(
+                      'Associated Trip',
                       style: TextStyle(
+                        fontSize: 11,
+                        color: _muted,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _tripName,
+                      style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
                         color: _navy,
                       ),
                     ),
-                    SizedBox(height: 3),
+                    const SizedBox(height: 3),
                     Text(
-                      'Day 1 – Arrival & Iconic Viaduct',
-                      style: TextStyle(
+                      'Day $_day',
+                      style: const TextStyle(
                         fontSize: 13,
                         color: Color(0xFF59666C),
-                      ),
-                    ),
-                    SizedBox(height: 4),
-                    Text(
-                      '12 December 2026',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: _muted,
                       ),
                     ),
                   ],
@@ -677,7 +820,8 @@ class _ViewActivityScreenState extends State<ViewActivityScreen> {
   }
 
   Widget _buildDescription() {
-    final displayedDescription = _showFullDescription
+    final displayedDescription = _showFullDescription ||
+        _description.length <= 146
         ? _description
         : '${_description.substring(0, 146)}...';
 
@@ -728,83 +872,37 @@ class _ViewActivityScreenState extends State<ViewActivityScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Location & Navigation',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  color: _navy,
-                ),
-              ),
-            ),
-            const Icon(
-              Icons.directions_walk_rounded,
-              size: 14,
-              color: _primary,
-            ),
-            const SizedBox(width: 4),
-            const Text(
-              '12 min walk',
-              style: TextStyle(
-                fontSize: 10,
-                color: _primary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
         const Text(
-          'Nine Arch Bridge',
+          'Location',
           style: TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w800,
             color: _navy,
           ),
         ),
-        const SizedBox(height: 3),
-        const Text(
-          'Demodara, Ella, Badulla District, Sri Lanka',
-          style: TextStyle(
-            fontSize: 12,
-            color: Color(0xFF59666C),
-          ),
-        ),
-        const SizedBox(height: 12),
-        const _LocationMapPreview(),
-        const SizedBox(height: 12),
-        SizedBox(
-          width: double.infinity,
-          height: 43,
-          child: ElevatedButton(
-            onPressed: _openMaps,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _softBlue,
-              foregroundColor: _primary,
-              elevation: 0,
-              shape: const StadiumBorder(),
+        const SizedBox(height: 10),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(
+              Icons.location_on_outlined,
+              size: 19,
+              color: _primary,
             ),
-            child: const Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  Icons.turn_right_rounded,
-                  size: 16,
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                _location.isEmpty
+                    ? 'Location not specified'
+                    : _location,
+                style: const TextStyle(
+                  fontSize: 13,
+                  height: 1.5,
+                  color: Color(0xFF59666C),
                 ),
-                SizedBox(width: 7),
-                Text(
-                  'Open in Maps',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
+          ],
         ),
       ],
     );
@@ -830,7 +928,7 @@ class _ViewActivityScreenState extends State<ViewActivityScreen> {
               ),
               SizedBox(width: 5),
               Text(
-                'PERSONAL NOTES (PRIVATE)',
+                'ACTIVITY DESCRIPTION',
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w800,
@@ -845,8 +943,11 @@ class _ViewActivityScreenState extends State<ViewActivityScreen> {
             width: double.infinity,
             padding: const EdgeInsets.all(12),
             color: Colors.white,
-            child: Text(
-              _personalNotes,
+            child:
+            Text(
+              _description.isEmpty
+                  ? 'No description added.'
+                  : _description,
               style: const TextStyle(
                 fontSize: 13,
                 height: 1.7,
@@ -881,11 +982,11 @@ class _ViewActivityScreenState extends State<ViewActivityScreen> {
             ),
           ),
           const SizedBox(width: 11),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                const Text(
                   'ESTIMATED COST',
                   style: TextStyle(
                     fontSize: 10,
@@ -893,17 +994,17 @@ class _ViewActivityScreenState extends State<ViewActivityScreen> {
                     letterSpacing: 0.5,
                   ),
                 ),
-                SizedBox(height: 2),
+                const SizedBox(height: 2),
                 Text(
-                  'LKR 1,500',
-                  style: TextStyle(
+                  'LKR $_cost',
+                  style: const TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w800,
                     color: _navy,
                   ),
                 ),
-                Text(
-                  'Entrance ticket',
+                const Text(
+                  'Activity estimated cost',
                   style: TextStyle(
                     fontSize: 10,
                     color: Color(0xFF64727A),
@@ -938,175 +1039,4 @@ class _ViewActivityScreenState extends State<ViewActivityScreen> {
       child: child,
     );
   }
-}
-
-class _LocationMapPreview extends StatelessWidget {
-  const _LocationMapPreview();
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: SizedBox(
-        width: double.infinity,
-        height: 144,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            CustomPaint(
-              painter: _MapPatternPainter(),
-            ),
-            Positioned(
-              left: 10,
-              bottom: 10,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.95),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(
-                      Icons.location_on_rounded,
-                      color: Color(0xFF087568),
-                      size: 14,
-                    ),
-                    SizedBox(width: 4),
-                    Text(
-                      'Viewpoint North Trail',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF173B4A),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _MapPatternPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final background = Paint()
-      ..color = const Color(0xFFD9E9D9);
-
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, size.width, size.height),
-      background,
-    );
-
-    final green = Paint()
-      ..color = const Color(0xFFBBD8C2)
-      ..style = PaintingStyle.fill;
-
-    canvas.drawCircle(
-      Offset(size.width * 0.12, size.height * 0.2),
-      48,
-      green,
-    );
-
-    canvas.drawCircle(
-      Offset(size.width * 0.87, size.height * 0.8),
-      65,
-      green,
-    );
-
-    final road = Paint()
-      ..color = const Color(0xFFF5F0D9)
-      ..strokeWidth = 5
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-
-    final thinRoad = Paint()
-      ..color = const Color(0xFFB5C9B5)
-      ..strokeWidth = 1.5
-      ..style = PaintingStyle.stroke;
-
-    final path1 = Path()
-      ..moveTo(-10, size.height * 0.75)
-      ..quadraticBezierTo(
-        size.width * 0.35,
-        size.height * 0.15,
-        size.width * 0.62,
-        size.height * 0.52,
-      )
-      ..quadraticBezierTo(
-        size.width * 0.83,
-        size.height * 0.85,
-        size.width + 10,
-        size.height * 0.2,
-      );
-
-    final path2 = Path()
-      ..moveTo(size.width * 0.25, -10)
-      ..quadraticBezierTo(
-        size.width * 0.45,
-        size.height * 0.5,
-        size.width * 0.25,
-        size.height + 10,
-      );
-
-    final path3 = Path()
-      ..moveTo(size.width * 0.72, -10)
-      ..quadraticBezierTo(
-        size.width * 0.55,
-        size.height * 0.4,
-        size.width * 0.92,
-        size.height + 10,
-      );
-
-    canvas.drawPath(path1, road);
-    canvas.drawPath(path2, thinRoad);
-    canvas.drawPath(path3, thinRoad);
-
-    final riverPaint = Paint()
-      ..color = const Color(0xFF9BC9D2)
-      ..strokeWidth = 2
-      ..style = PaintingStyle.stroke;
-
-    final river = Path()
-      ..moveTo(0, size.height * 0.15)
-      ..cubicTo(
-        size.width * 0.3,
-        size.height * 0.4,
-        size.width * 0.55,
-        size.height * 0.05,
-        size.width,
-        size.height * 0.55,
-      );
-
-    canvas.drawPath(river, riverPaint);
-
-    final smallRoad = Paint()
-      ..color = const Color(0xFFD0C9A9)
-      ..strokeWidth = 1
-      ..style = PaintingStyle.stroke;
-
-    for (int i = 0; i < 4; i++) {
-      final path = Path()
-        ..moveTo(0, size.height * (0.15 + i * 0.2))
-        ..quadraticBezierTo(
-          size.width * 0.5,
-          size.height * (0.35 + i * 0.08),
-          size.width,
-          size.height * (0.1 + i * 0.18),
-        );
-
-      canvas.drawPath(path, smallRoad);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
