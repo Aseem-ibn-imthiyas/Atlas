@@ -7,7 +7,9 @@ import 'package:go_router/go_router.dart';
 import 'package:atlas/app/theme/app_colors.dart';
 import 'package:atlas/app/theme/theme_provider.dart';
 import 'package:atlas/core/services/destination_service.dart';
+import 'package:atlas/l10n/app_localizations.dart';
 import 'package:atlas/shared/widgets/animated_navigation_bar.dart';
+import 'package:atlas/shared/widgets/connection_status_badge.dart';
 
 // ============================================================
 // EXPLORE THEME HELPERS
@@ -83,7 +85,12 @@ class ExploreScreen extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const ExploreHeader(),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 16),
+                  const SizedBox(
+                    width: double.infinity,
+                    child: ConnectionStatusBadge(),
+                  ),
+                  const SizedBox(height: 16),
                   const DestinationSearch(),
                   const SizedBox(height: 18),
                   const CategoryFilters(),
@@ -117,11 +124,13 @@ class ExploreHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Explore',
+          l10n.explore,
           style: TextStyle(
             color: _explorePrimaryText(context),
             fontSize: 27,
@@ -131,7 +140,7 @@ class ExploreHeader extends StatelessWidget {
         ),
         const SizedBox(height: 5),
         Text(
-          'Discover extraordinary Destination',
+          l10n.exploreSubtitle,
           style: TextStyle(
             color: _exploreSecondaryText(context),
             fontSize: 14,
@@ -142,7 +151,6 @@ class ExploreHeader extends StatelessWidget {
     );
   }
 }
-
 // ============================================================
 // DESTINATION SEARCH
 // ============================================================
@@ -152,6 +160,8 @@ class DestinationSearch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+
     return Row(
       children: [
         Expanded(
@@ -174,7 +184,7 @@ class DestinationSearch extends StatelessWidget {
                 fontSize: 14,
               ),
               decoration: InputDecoration(
-                hintText: 'Search destinations',
+                hintText: l10n.searchDestinations,
                 hintStyle: TextStyle(
                   color: _exploreSecondaryText(context),
                   fontSize: 14,
@@ -212,8 +222,8 @@ class DestinationSearch extends StatelessWidget {
           child: IconButton(
             onPressed: () {
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Destination filters coming soon.'),
+                SnackBar(
+                  content: Text(l10n.destinationFiltersComingSoon),
                   behavior: SnackBarBehavior.floating,
                 ),
               );
@@ -245,16 +255,52 @@ class _CategoryFiltersState extends State<CategoryFilters> {
   int _selectedIndex = 0;
 
   static const List<_CategoryItem> _categories = [
-    _CategoryItem(label: 'All', icon: Icons.apps_rounded),
-    _CategoryItem(label: 'Nature', icon: Icons.park_outlined),
-    _CategoryItem(label: 'Beaches', icon: Icons.beach_access_outlined),
-    _CategoryItem(label: 'Culture', icon: Icons.temple_buddhist_outlined),
-    _CategoryItem(label: 'Heritage', icon: Icons.account_balance_outlined),
-    _CategoryItem(label: 'Wildlife', icon: Icons.pets_outlined),
+    _CategoryItem(labelKey: 'all', icon: Icons.apps_rounded),
+    _CategoryItem(labelKey: 'nature', icon: Icons.park_outlined),
+    _CategoryItem(
+      labelKey: 'beaches',
+      icon: Icons.beach_access_outlined,
+    ),
+    _CategoryItem(
+      labelKey: 'culture',
+      icon: Icons.temple_buddhist_outlined,
+    ),
+    _CategoryItem(
+      labelKey: 'heritage',
+      icon: Icons.account_balance_outlined,
+    ),
+    _CategoryItem(
+      labelKey: 'wildlife',
+      icon: Icons.pets_outlined,
+    ),
   ];
+
+  String _getCategoryLabel(
+      AppLocalizations l10n,
+      String key,
+      ) {
+    switch (key) {
+      case 'all':
+        return l10n.all;
+      case 'nature':
+        return l10n.nature;
+      case 'beaches':
+        return l10n.beaches;
+      case 'culture':
+        return l10n.culture;
+      case 'heritage':
+        return l10n.heritage;
+      case 'wildlife':
+        return l10n.wildlife;
+      default:
+        return key;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+
     return SizedBox(
       height: 42,
       child: ListView.separated(
@@ -297,7 +343,7 @@ class _CategoryFiltersState extends State<CategoryFilters> {
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    category.label,
+                    _getCategoryLabel(l10n, category.labelKey),
                     style: TextStyle(
                       color: isSelected
                           ? Colors.white
@@ -319,11 +365,11 @@ class _CategoryFiltersState extends State<CategoryFilters> {
 }
 
 class _CategoryItem {
-  final String label;
+  final String labelKey;
   final IconData icon;
 
   const _CategoryItem({
-    required this.label,
+    required this.labelKey,
     required this.icon,
   });
 }
@@ -348,12 +394,14 @@ class _FeaturedDestinationState extends State<FeaturedDestination> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+
     return StreamBuilder<List<Map<String, dynamic>>>(
       stream: _destinationService.getDestinations(),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return Text(
-            'Could not load featured destination.',
+            l10n.featuredDestinationError,
             style: TextStyle(
               color: _exploreSecondaryText(context),
             ),
@@ -432,12 +480,9 @@ class _FeaturedDestinationState extends State<FeaturedDestination> {
                       left: 12,
                       child: Row(
                         children: [
-                          _badge('FEATURED', Colors.teal.shade800),
-                          const SizedBox(width: 6),
                           _badge(
-                            '✓ Offline Ready',
-                            const Color(0xFF173B4A)
-                                .withValues(alpha: 0.75),
+                            l10n.featured,
+                            Colors.teal.shade800,
                           ),
                         ],
                       ),
@@ -483,7 +528,9 @@ class _FeaturedDestinationState extends State<FeaturedDestination> {
                               const SizedBox(width: 3),
                               Expanded(
                                 child: Text(
-                                  destination['location']?.toString() ?? '',
+                                  destination['location']
+                                      ?.toString() ??
+                                      '',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
@@ -494,7 +541,8 @@ class _FeaturedDestinationState extends State<FeaturedDestination> {
                                 ),
                               ),
                               _rating(
-                                destination['rating']?.toString() ?? '0',
+                                destination['rating']?.toString() ??
+                                    '0',
                               ),
                             ],
                           ),
@@ -519,7 +567,7 @@ class _FeaturedDestinationState extends State<FeaturedDestination> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Experience ethereal misty peaks, sweeping green tea plantations, and the world-famous scenic railway.',
+                      l10n.featuredDestinationDescription,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -531,9 +579,9 @@ class _FeaturedDestinationState extends State<FeaturedDestination> {
                     const SizedBox(height: 13),
                     Row(
                       children: [
-                        _tag(context, 'Scenic Rail'),
+                        _tag(context, l10n.scenicRail),
                         const SizedBox(width: 7),
-                        _tag(context, 'Waterfalls'),
+                        _tag(context, l10n.waterfalls),
                         const Spacer(),
                         SizedBox(
                           height: 36,
@@ -555,18 +603,18 @@ class _FeaturedDestinationState extends State<FeaturedDestination> {
                                 borderRadius: BorderRadius.circular(25),
                               ),
                             ),
-                            child: const Row(
+                            child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
-                                  'Explore Guide',
-                                  style: TextStyle(
+                                  l10n.exploreGuide,
+                                  style: const TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                                SizedBox(width: 5),
-                                Icon(
+                                const SizedBox(width: 5),
+                                const Icon(
                                   Icons.arrow_forward_rounded,
                                   size: 14,
                                 ),
@@ -677,6 +725,8 @@ class PopularDestinations extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -684,7 +734,7 @@ class PopularDestinations extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                'Popular Destinations',
+                l10n.popularDestinations,
                 style: TextStyle(
                   color: _explorePrimaryText(context),
                   fontSize: 18,
@@ -695,14 +745,14 @@ class PopularDestinations extends StatelessWidget {
             TextButton(
               onPressed: () {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('All destinations coming soon.'),
+                  SnackBar(
+                    content: Text(l10n.allDestinationsComingSoon),
                     behavior: SnackBarBehavior.floating,
                   ),
                 );
               },
               child: Text(
-                'See All',
+                l10n.seeAll,
                 style: TextStyle(
                   color: AppColors.secondary,
                   fontSize: 12,
@@ -718,7 +768,7 @@ class PopularDestinations extends StatelessWidget {
           builder: (context, snapshot) {
             if (snapshot.hasError) {
               return Text(
-                'Could not load popular destinations.',
+                l10n.popularDestinationsError,
                 style: TextStyle(
                   color: _exploreSecondaryText(context),
                 ),
@@ -736,20 +786,26 @@ class PopularDestinations extends StatelessWidget {
 
             final destinations = (snapshot.data ?? [])
                 .where(
-                  (destination) => destination['isPopular'] == true,
+                  (destination) =>
+              destination['isPopular'] == true,
             )
-                .map((destination) => <String, String>{
-              'id': destination['id'].toString(),
-              'name': destination['name']?.toString() ?? '',
-              'location': destination['location']?.toString() ?? '',
-              'image': destination['imageUrl']?.toString() ?? '',
-              'rating': destination['rating']?.toString() ?? '0',
-            })
+                .map(
+                  (destination) => <String, String>{
+                'id': destination['id'].toString(),
+                'name': destination['name']?.toString() ?? '',
+                'location':
+                destination['location']?.toString() ?? '',
+                'image':
+                destination['imageUrl']?.toString() ?? '',
+                'rating':
+                destination['rating']?.toString() ?? '0',
+              },
+            )
                 .toList();
 
             if (destinations.isEmpty) {
               return Text(
-                'No popular destinations available.',
+                l10n.noPopularDestinations,
                 style: TextStyle(
                   color: _exploreSecondaryText(context),
                 ),
@@ -830,7 +886,9 @@ class _PopularDestinationCardState
                     fit: BoxFit.cover,
                     errorBuilder: (context, error, stackTrace) {
                       return const Center(
-                        child: Icon(Icons.image_not_supported_outlined),
+                        child: Icon(
+                          Icons.image_not_supported_outlined,
+                        ),
                       );
                     },
                   ),
@@ -941,34 +999,36 @@ class ExploreInterests extends StatelessWidget {
 
   static const List<Map<String, String>> interests = [
     {
-      'name': 'Nature',
+      'nameKey': 'nature',
       'image': 'assets/images/Horton_Plains.png',
-      'count': 'Explore nature',
+      'countKey': 'exploreNature',
     },
     {
-      'name': 'Beaches',
+      'nameKey': 'beaches',
       'image': 'assets/images/Unawattuna.png',
-      'count': 'Explore beaches',
+      'countKey': 'exploreBeaches',
     },
     {
-      'name': 'Culture',
+      'nameKey': 'culture',
       'image': 'assets/images/Dalada_Maligawa.png',
-      'count': 'Explore culture',
+      'countKey': 'exploreCulture',
     },
     {
-      'name': 'Adventure',
+      'nameKey': 'adventure',
       'image': 'assets/images/Diyaluma_Falls.png',
-      'count': 'Explore adventure',
+      'countKey': 'exploreAdventure',
     },
   ];
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Explore by Interest',
+          l10n.exploreInterests,
           style: TextStyle(
             color: _explorePrimaryText(context),
             fontSize: 18,
@@ -989,7 +1049,10 @@ class ExploreInterests extends StatelessWidget {
           ),
           itemBuilder: (context, index) {
             final interest = interests[index];
-            return _InterestCard(interest: interest);
+
+            return _InterestCard(
+              interest: interest,
+            );
           },
         ),
       ],
@@ -1004,14 +1067,56 @@ class _InterestCard extends StatelessWidget {
     required this.interest,
   });
 
+  String _getInterestName(AppLocalizations l10n, String key) {
+    switch (key) {
+      case 'nature':
+        return l10n.nature;
+      case 'beaches':
+        return l10n.beaches;
+      case 'culture':
+        return l10n.culture;
+      case 'adventure':
+        return l10n.adventure;
+      default:
+        return key;
+    }
+  }
+
+  String _getInterestCount(AppLocalizations l10n, String key) {
+    switch (key) {
+      case 'exploreNature':
+        return l10n.exploreNature;
+      case 'exploreBeaches':
+        return l10n.exploreBeaches;
+      case 'exploreCulture':
+        return l10n.exploreCulture;
+      case 'exploreAdventure':
+        return l10n.exploreAdventure;
+      default:
+        return key;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+
+    final name = _getInterestName(
+      l10n,
+      interest['nameKey']!,
+    );
+
+    final count = _getInterestCount(
+      l10n,
+      interest['countKey']!,
+    );
+
     return GestureDetector(
       onTap: () {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              '${interest['name']} destinations coming soon.',
+              l10n.interestComingSoon(name),
             ),
             behavior: SnackBarBehavior.floating,
           ),
@@ -1056,7 +1161,7 @@ class _InterestCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    interest['name']!,
+                    name,
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 17,
@@ -1065,7 +1170,7 @@ class _InterestCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    interest['count']!,
+                    count,
                     style: const TextStyle(
                       color: Colors.white70,
                       fontSize: 10,
@@ -1139,6 +1244,8 @@ class _AllDestinationsState extends State<AllDestinations> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+
     return StreamBuilder<List<Map<String, dynamic>>>(
       stream: _destinationService.getDestinations(),
       builder: (context, snapshot) {
@@ -1147,7 +1254,7 @@ class _AllDestinationsState extends State<AllDestinations> {
             child: Padding(
               padding: const EdgeInsets.all(20),
               child: Text(
-                'Could not load destinations.',
+                l10n.destinationsError,
                 style: TextStyle(
                   color: _exploreSecondaryText(context),
                 ),
@@ -1174,7 +1281,7 @@ class _AllDestinationsState extends State<AllDestinations> {
             child: Padding(
               padding: const EdgeInsets.all(20),
               child: Text(
-                'No destinations available.',
+                l10n.noDestinations,
                 style: TextStyle(
                   color: _exploreSecondaryText(context),
                 ),
@@ -1190,7 +1297,7 @@ class _AllDestinationsState extends State<AllDestinations> {
               children: [
                 Expanded(
                   child: Text(
-                    'All Destinations',
+                    l10n.allDestinations,
                     style: TextStyle(
                       color: _explorePrimaryText(context),
                       fontSize: 18,
@@ -1231,7 +1338,7 @@ class _AllDestinationsState extends State<AllDestinations> {
                 ),
                 const SizedBox(width: 7),
                 Text(
-                  'Sort by:',
+                  l10n.sortBy,
                   style: TextStyle(
                     color: _exploreSecondaryText(context),
                     fontSize: 12,
@@ -1251,18 +1358,18 @@ class _AllDestinationsState extends State<AllDestinations> {
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
-                    items: const [
+                    items: [
                       DropdownMenuItem(
                         value: 'Popular',
-                        child: Text('Popular'),
+                        child: Text(l10n.popular),
                       ),
                       DropdownMenuItem(
                         value: 'Name',
-                        child: Text('Name'),
+                        child: Text(l10n.name),
                       ),
                       DropdownMenuItem(
                         value: 'Rating',
-                        child: Text('Rating'),
+                        child: Text(l10n.rating),
                       ),
                     ],
                     onChanged: (value) {
@@ -1276,7 +1383,9 @@ class _AllDestinationsState extends State<AllDestinations> {
                 ),
                 const Spacer(),
                 Text(
-                  '${destinations.length} destinations',
+                  l10n.destinationsCount(
+                    destinations.length.toString(),
+                  ),
                   style: TextStyle(
                     color: _exploreSecondaryText(context),
                     fontSize: 11,
@@ -1408,7 +1517,9 @@ class _DestinationCardState extends State<_DestinationCard> {
                     fit: BoxFit.cover,
                     errorBuilder: (context, error, stackTrace) {
                       return const Center(
-                        child: Icon(Icons.image_not_supported_outlined),
+                        child: Icon(
+                          Icons.image_not_supported_outlined,
+                        ),
                       );
                     },
                   ),
@@ -1549,7 +1660,9 @@ class _DestinationListCard extends StatelessWidget {
                 fit: BoxFit.cover,
                 errorBuilder: (context, error, stackTrace) {
                   return const Center(
-                    child: Icon(Icons.image_not_supported_outlined),
+                    child: Icon(
+                      Icons.image_not_supported_outlined,
+                    ),
                   );
                 },
               ),

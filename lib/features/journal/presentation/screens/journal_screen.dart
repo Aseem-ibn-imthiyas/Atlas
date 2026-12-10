@@ -7,9 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-import '../../../../shared/widgets/animated_navigation_bar.dart';
-import '../../../../core/services/journal_service.dart';
-import '../../../../app/theme/theme_provider.dart';
+import 'package:atlas/shared/widgets/animated_navigation_bar.dart';
+import 'package:atlas/core/services/journal_service.dart';
+import 'package:atlas/app/theme/theme_provider.dart';
+import 'package:atlas/l10n/app_localizations.dart';
+import 'package:atlas/shared/widgets/connection_status_badge.dart';
 
 class JournalScreen extends ConsumerStatefulWidget {
   const JournalScreen({super.key});
@@ -60,6 +62,9 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
   bool _sortNewestFirst = true;
 
   List<_JournalEntry> _entries = [];
+
+  AppLocalizations get _l10n =>
+      AppLocalizations.of(context)!;
 
   int get _totalPhotos =>
       _entries.fold(0, (total, entry) => total + entry.photos);
@@ -172,7 +177,10 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
 
       setState(() {
         _entries = journalEntries
-            .map((entry) => _JournalEntry.fromMap(entry))
+            .map((entry) => _JournalEntry.fromMap(
+          entry,
+          unknownTrip: _l10n.unknownTrip,
+        ))
             .toList();
 
         _isLoading = false;
@@ -183,7 +191,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
 
       setState(() {
         _isLoading = false;
-        _loadError = 'Unable to load journal entries.';
+        _loadError = _l10n.unableToLoadJournals;
       });
     }
   }
@@ -199,16 +207,16 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
       });
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Journal entry deleted successfully.'),
+        SnackBar(
+          content: Text(_l10n.journalEntryDeleted),
         ),
       );
     } catch (e) {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Unable to delete journal entry.'),
+        SnackBar(
+          content: Text(_l10n.unableToDeleteJournal),
         ),
       );
     }
@@ -302,7 +310,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Filter Memories',
+                _l10n.filterMemories,
                 style: TextStyle(
                   fontSize: 19,
                   fontWeight: FontWeight.w800,
@@ -311,7 +319,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
               ),
               const SizedBox(height: 20),
               Text(
-                'Select Trip',
+                _l10n.selectTrip,
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
                   color: _primaryText,
@@ -325,7 +333,9 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
                   final selected = _selectedTrip == trip;
 
                   return ChoiceChip(
-                    label: Text(trip),
+                    label: Text(
+                      trip == 'All' ? _l10n.allTrips : trip,
+                    ),
                     selected: selected,
                     selectedColor: _softSurface,
                     backgroundColor: _searchBackground,
@@ -361,9 +371,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
     if (_isLoading) {
       return _screenShell(
         body: Center(
-          child: CircularProgressIndicator(
-            color: _teal,
-          ),
+          child: CircularProgressIndicator(color: _teal),
         ),
       );
     }
@@ -375,7 +383,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'Unable to load journal entries.',
+                _l10n.unableToLoadJournals,
                 style: TextStyle(color: _primaryText),
               ),
               const SizedBox(height: 12),
@@ -386,7 +394,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
                   });
                   _loadJournalEntries();
                 },
-                child: const Text('Try Again'),
+                child: Text(_l10n.tryAgain),
               ),
             ],
           ),
@@ -403,7 +411,9 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
               sliver: SliverList(
                 delegate: SliverChildListDelegate([
                   _buildHeader(),
-                  const SizedBox(height: 42),
+                  const SizedBox(height: 16),
+                  const ConnectionStatusBadge(),
+                  const SizedBox(height: 24),
                   _buildStatistics(),
                   const SizedBox(height: 48),
                   _buildSearchBar(),
@@ -422,7 +432,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
                 hasScrollBody: false,
                 child: Center(
                   child: Text(
-                    'No memories found',
+                    _l10n.noMemoriesFound,
                     style: TextStyle(color: _muted),
                   ),
                 ),
@@ -464,7 +474,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Journals',
+                _l10n.journals,
                 style: TextStyle(
                   fontSize: 29,
                   fontWeight: FontWeight.w800,
@@ -474,7 +484,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
               ),
               const SizedBox(height: 3),
               Text(
-                'Recall Travel Memories',
+                _l10n.journalSubtitle,
                 style: TextStyle(
                   fontSize: 15,
                   color: _secondaryText,
@@ -513,9 +523,9 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'YOUR TRAVEL MEMORIES',
-          style: TextStyle(
+        Text(
+          _l10n.yourTravelMemories,
+          style: const TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w800,
             color: _teal,
@@ -528,19 +538,19 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
             _statCard(
               Icons.map_outlined,
               _entries.length.toString(),
-              'Entries',
+              _l10n.journalEntryCount,
             ),
             const SizedBox(width: 8),
             _statCard(
               Icons.explore_outlined,
               _totalTrips.toString(),
-              'Trips',
+              _l10n.journalTripCount,
             ),
             const SizedBox(width: 8),
             _statCard(
               Icons.camera_alt_outlined,
               _totalPhotos.toString(),
-              'Photos',
+              _l10n.journalPhotoCount,
             ),
           ],
         ),
@@ -639,7 +649,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
               ),
               cursorColor: _teal,
               decoration: InputDecoration(
-                hintText: 'Search memories',
+                hintText: _l10n.searchMemories,
                 hintStyle: TextStyle(
                   color: _muted,
                   fontSize: 14,
@@ -685,12 +695,12 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
     return Row(
       children: [
         _filterTab(
-          'All Entries',
+          _l10n.allEntries,
           0,
           _entries.length.toString(),
         ),
         const SizedBox(width: 8),
-        _filterTab('Recent', 1),
+        _filterTab(_l10n.recent, 1),
         const SizedBox(width: 8),
         Expanded(
           child: PopupMenuButton<String>(
@@ -702,7 +712,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
               PopupMenuItem(
                 value: 'All',
                 child: Text(
-                  'All Trips',
+                  _l10n.allTrips,
                   style: TextStyle(color: _primaryText),
                 ),
               ),
@@ -721,7 +731,11 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
               children: [
                 Flexible(
                   child: Text(
-                    'By Trip: $_selectedTrip',
+                    _l10n.filterByTrip(
+                      _selectedTrip == 'All'
+                          ? _l10n.allTrips
+                          : _selectedTrip,
+                    ),
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 13,
@@ -851,7 +865,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
             children: [
               Row(
                 children: [
-                  _featuredTag('FEATURED MEMORY'),
+                  _featuredTag(_l10n.featuredMemory),
                   const Spacer(),
                   Flexible(
                     child: Align(
@@ -916,17 +930,17 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
                     size: 13,
                   ),
                   const SizedBox(width: 3),
-                  const Text(
-                    'Synced',
-                    style: TextStyle(
+                  Text(
+                    _l10n.synced,
+                    style: const TextStyle(
                       color: _turquoise,
                       fontSize: 11,
                     ),
                   ),
                   const Spacer(),
-                  const Text(
-                    'View Memory',
-                    style: TextStyle(
+                  Text(
+                    _l10n.viewMemory,
+                    style: const TextStyle(
                       color: _turquoise,
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
@@ -976,7 +990,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
       children: [
         Expanded(
           child: Text(
-            'Your Memories',
+            _l10n.yourMemories,
             style: TextStyle(
               color: _primaryText,
               fontSize: 15,
@@ -995,14 +1009,14 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
             PopupMenuItem(
               value: 'newest',
               child: Text(
-                'Newest first',
+                _l10n.newestFirst,
                 style: TextStyle(color: _primaryText),
               ),
             ),
             PopupMenuItem(
               value: 'oldest',
               child: Text(
-                'Oldest first',
+                _l10n.oldestFirst,
                 style: TextStyle(color: _primaryText),
               ),
             ),
@@ -1019,7 +1033,9 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
             child: Row(
               children: [
                 Text(
-                  'Sort: ${_sortNewestFirst ? 'Newest' : 'Oldest'} first',
+                  '${_l10n.sort}: '
+                      '${_sortNewestFirst ? _l10n.newest : _l10n.oldest} '
+                      '${_l10n.first}',
                   style: TextStyle(
                     fontSize: 11,
                     color: _isDark ? _turquoise : _navy,
@@ -1086,15 +1102,15 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
                   PopupMenuItem(
                     value: 'edit',
                     child: Text(
-                      'Edit Entry',
+                      _l10n.editEntry,
                       style: TextStyle(color: _primaryText),
                     ),
                   ),
-                  const PopupMenuItem(
+                  PopupMenuItem(
                     value: 'delete',
                     child: Text(
-                      'Delete Entry',
-                      style: TextStyle(color: Colors.red),
+                      _l10n.deleteEntry,
+                      style: const TextStyle(color: Colors.red),
                     ),
                   ),
                 ],
@@ -1216,7 +1232,9 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
               ),
               const SizedBox(width: 5),
               Text(
-                entry.synced ? 'Synced' : 'Saved locally',
+                entry.synced
+                    ? _l10n.synced
+                    : _l10n.savedLocally,
                 style: TextStyle(
                   fontSize: 11,
                   color: _secondaryText,
@@ -1225,17 +1243,17 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
               const Spacer(),
               GestureDetector(
                 onTap: () => _openEntry(entry),
-                child: const Row(
+                child: Row(
                   children: [
                     Text(
-                      'Read Entry',
-                      style: TextStyle(
+                      _l10n.readEntry,
+                      style: const TextStyle(
                         color: Color(0xFF38C6C7),
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    Icon(
+                    const Icon(
                       Icons.arrow_forward,
                       size: 15,
                       color: Color(0xFF38C6C7),
@@ -1282,36 +1300,40 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
   void _confirmDelete(_JournalEntry entry) {
     showDialog(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: _surface,
-        title: Text(
-          'Delete Memory?',
-          style: TextStyle(color: _primaryText),
-        ),
-        content: Text(
-          'Are you sure you want to delete this journal entry?',
-          style: TextStyle(color: _secondaryText),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: Text(
-              'Cancel',
-              style: TextStyle(color: _secondaryText),
-            ),
+      builder: (dialogContext) {
+        final l10n = AppLocalizations.of(dialogContext)!;
+
+        return AlertDialog(
+          backgroundColor: _surface,
+          title: Text(
+            l10n.deleteMemoryTitle,
+            style: TextStyle(color: _primaryText),
           ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(dialogContext);
-              _deleteEntry(entry);
-            },
-            child: const Text(
-              'Delete',
-              style: TextStyle(color: Colors.red),
-            ),
+          content: Text(
+            l10n.deleteMemoryConfirmation,
+            style: TextStyle(color: _secondaryText),
           ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(
+                l10n.cancel,
+                style: TextStyle(color: _secondaryText),
+              ),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                _deleteEntry(entry);
+              },
+              child: Text(
+                l10n.delete,
+                style: const TextStyle(color: Colors.red),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -1347,7 +1369,10 @@ class _JournalEntry {
     required this.journalDate,
   });
 
-  factory _JournalEntry.fromMap(Map<String, dynamic> data) {
+  factory _JournalEntry.fromMap(
+      Map<String, dynamic> data, {
+        String unknownTrip = 'Unknown Trip',
+      }) {
     final rawDate = data['journalDate'];
 
     final DateTime journalDate = rawDate is Timestamp
@@ -1379,7 +1404,7 @@ class _JournalEntry {
       '${journalDate.day.toString().padLeft(2, '0')} '
           '${months[journalDate.month - 1]} '
           '${journalDate.year}',
-      trip: data['tripName']?.toString() ?? 'Unknown Trip',
+      trip: data['tripName']?.toString() ?? unknownTrip,
       title: data['title']?.toString() ?? '',
       location: data['location']?.toString() ?? '',
       description: data['description']?.toString() ?? '',

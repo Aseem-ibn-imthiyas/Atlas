@@ -1,0 +1,279 @@
+
+{
+  "@@locale": "ta",
+  "appTitle": "Atlas",
+  "settings": "அமைப்புகள்",
+  "language": "மொழி",
+  "english": "ஆங்கிலம்",
+  "tamil": "தமிழ்",
+
+  "online": "இணையத்தில்",
+  "offline": "இணைய இணைப்பு இல்லை",
+  "helloUser": "வணக்கம், {userName}! 👋",
+  "@helloUser": {
+    "placeholders": {
+      "userName": {
+        "type": "String"
+      }
+    }
+  },
+  "homeSubtitle": "உங்கள் அடுத்த சாகசத்திற்கு தயாரா?",
+
+  "upcomingTrip": "வரவிருக்கும் பயணம்",
+  "yourNextAdventure": "உங்கள் அடுத்த சாகசம்",
+  "yourNextDestination": "உங்கள் அடுத்த இலக்கு",
+  "readyToExplore": "ஆராய தயாரா?",
+  "createTripStartPlanning": "பயணத்தை உருவாக்கி திட்டமிடத் தொடங்குங்கள்",
+  "viewTrip": "பயணத்தைப் பார்க்க",
+  "explore": "ஆராயுங்கள்",
+  "itinerary": "பயணத் திட்டம்",
+  "myTrips": "எனது பயணங்கள்",
+
+  "exploreDestinations": "இட ஆராய்வு",
+  "seeAll": "அனைத்தும்",
+  "noDestinationsAvailable": "தற்போது இடங்கள் எதுவும் இல்லை.",
+  "destination": "இடம்",
+  "discoverBeautifulDestination": "இந்த அழகான இடத்தைக் கண்டறியுங்கள்.",
+
+  "yourSavedPlaces": "சேமித்த இடம்",
+  "noSavedPlaces": "சேமிக்கப்பட்ட இடங்கள் எதுவும் இல்லை",
+  "saveDestinationsHint": "இடங்களைச் சேமித்து இங்கே பார்க்கலாம்.",
+
+  "totalTrips": "மொத்த பயணங்கள்",
+  "upcoming": "வரவிருப்பவை",
+  "placesSaved": "சேமித்த இடங்கள்",
+  "journalEntries": "பயணக் குறிப்புகள்",
+  "travelOverview": "உங்கள் பயண விவரங்கள்",
+
+  "journalEntryCount": "பதிவுகள்",
+  "journalTripCount": "பயணங்கள்",
+  "journalPhotoCount": "புகைப்படங்கள்",
+
+  "travelMemories": "பயண நினைவுகள்",
+  "noTravelMemories": "பயண நினைவுகள் எதுவும் இல்லை",
+  "createJournalHint": "உங்கள் பயணத்தைப் பதிவு செய்ய ஒரு குறிப்பை உருவாக்குங்கள்.",
+  "myTravelExperience": "எனது பயண அனுபவம்",
+  "locationNotSpecified": "இடம் குறிப்பிடப்படவில்லை",
+  "memoryFromJourney": "உங்கள் பயணத்தின் ஒரு நினைவு.",
+
+  "dateNotSet": "தேதி குறிப்பிடப்படவில்லை",
+  "upcomingAdventure": "வரவிருக்கும் சாகசம்",
+
+  "removedFromSavedPlaces": "சேமித்த இடங்களிலிருந்து நீக்கப்பட்டது.",
+  "addedToSavedPlaces": "சேமித்த இடங்களில் சேர்க்கப்பட்டது.",
+  "unableToUpdateSavedPlaces": "சேமித்த இடங்களைப் புதுப்பிக்க முடியவில்லை.",
+  "unableToRemoveSavedPlace": "சேமித்த இடத்தை நீக்க முடியவில்லை.",
+
+  "categoryDestination": "சுற்றுலா இடம்",
+
+  "notifications": "அறிவிப்பு",
+  "notificationsSubtitle": "உங்கள் பயணச் செயல்பாடுகள் பற்றிய புதுப்பிப்புகளைப் பெறுங்கள்",
+  "newNotifications": "{count} புதியவை",
+  "@newNotifications": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "today": "இன்று",
+  "yesterday": "நேற்று",
+  "earlier": "முந்தையவை",
+  "justNow": "இப்போது",
+  "minutesAgo": "{count} நிமிடங்களுக்கு முன்பு",
+  "@minutesAgo": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "hoursAgo": "{count} மணிநேரங்களுக்கு முன்பு",
+  "@hoursAgo": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "daysAgo": "{count} நாட்களுக்கு முன்பு",
+  "@daysAgo": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "markAllAsRead": "அனைத்தையும் படித்ததாகக் குறிக்கவும்",
+  "allCaughtUp": "அனைத்தும் புதுப்பிக்கப்பட்டுள்ளன!",
+  "noNotifications": "தற்போது உங்களுக்கு அறிவிப்புகள் எதுவும் இல்லை.",
+  "couldNotLoadNotifications": "அறிவிப்புகளை ஏற்ற முடியவில்லை.\nமீண்டும் முயற்சிக்கவும்.",
+
+  "exploreSubtitle": "அற்புதமான சுற்றுலாத் தலங்களைக் கண்டறியுங்கள்",
+  "searchDestinations": "தலங்களைத் தேடுங்கள்",
+  "destinationFiltersComingSoon": "சுற்றுலாத் தல வடிகட்டிகள் விரைவில் கிடைக்கும்.",
+  "all": "அனைத்தும்",
+  "nature": "இயற்கை",
+  "beaches": "கடற்கரைகள்",
+  "culture": "கலாச்சாரம்",
+  "heritage": "பாரம்பரியம்",
+  "wildlife": "வனவிலங்குகள்",
+  "featured": "சிறப்பம்சம்",
+  "offlineReady": "✓ இணையமின்றி...",
+  "featuredDestinationError": "சிறப்புச் சுற்றுலாத் தலத்தை ஏற்ற முடியவில்லை.",
+  "featuredDestinationDescription": "மூடுபனி சூழ்ந்த மலைச்சிகரங்கள், பரந்த தேயிலைத் தோட்டங்கள் மற்றும் உலகப் புகழ்பெற்ற அழகிய ரயில் பயணத்தை அனுபவியுங்கள்.",
+  "scenicRail": "ரயில் பயணம்",
+  "waterfalls": "நீர்வீழ்ச்சி",
+  "exploreGuide": "வழிகாட்டி",
+  "popularDestinations": "பிரபலமான தலங்கள்",
+  "allDestinations": "அனைத்து தலங்கள்",
+  "allDestinationsComingSoon": "அனைத்து சுற்றுலாத் தலங்களும் விரைவில் கிடைக்கும்.",
+  "popularDestinationsError": "பிரபலமான சுற்றுலாத் தலங்களை ஏற்ற முடியவில்லை.",
+  "noPopularDestinations": "பிரபலமான சுற்றுலாத் தலங்கள் எதுவும் இல்லை.",
+  "exploreInterests": "விருப்பங்களின் அடிப்படையில் ஆராயுங்கள்",
+  "adventure": "சாகசம்",
+  "exploreNature": "இயற்கையை ஆராயுங்கள்",
+  "exploreBeaches": "கடற்கரைகளை ஆராயுங்கள்",
+  "exploreCulture": "கலாச்சாரத்தை ஆராயுங்கள்",
+  "exploreAdventure": "சாகசங்களை ஆராயுங்கள்",
+  "interestComingSoon": "{interest} சுற்றுலாத் தலங்கள் விரைவில் கிடைக்கும்.",
+  "@interestComingSoon": {
+    "placeholders": {
+      "interest": {
+        "type": "String"
+      }
+    }
+  },
+  "destinationsError": "சுற்றுலாத் தலங்களை ஏற்ற முடியவில்லை.",
+  "noDestinations": "சுற்றுலாத் தலங்கள் எதுவும் இல்லை.",
+  "sortBy": "வரிசை:",
+  "popular": "பிரபலம்",
+  "name": "பெயர்",
+  "rating": "மதிப்பீடு",
+  "destinationsCount": "{count} தலங்கள்",
+  "@destinationsCount": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+
+    "myTripsSubtitle": "உங்கள் பயணங்கள் அனைத்தும் ஒரே இடத்தில்",
+    "tripAll": "அனைத்தும்",
+    "tripUpcoming": "வரவிருக்கும்",
+    "tripOngoing": "நடைபெறுகிறது",
+    "tripCompleted": "நிறைவடைந்தது",
+    "deleteTripTitle": "பயணத்தை நீக்கவா?",
+    "deleteTripConfirmation": "{tripName} பயணத்தை நீக்க விரும்புகிறீர்களா?",
+    "@deleteTripConfirmation": {
+      "placeholders": {
+        "tripName": {
+          "type": "String"
+        }
+      }
+    },
+    "cancel": "ரத்துசெய்",
+    "delete": "நீக்கு",
+    "tripDeletedSuccessfully": "பயணம் வெற்றிகரமாக நீக்கப்பட்டது.",
+    "couldNotDeleteTrip": "பயணத்தை நீக்க முடியவில்லை: {error}",
+    "@couldNotDeleteTrip": {
+      "placeholders": {
+        "error": {
+          "type": "String"
+        }
+      }
+    },
+    "couldNotLoadTrips": "உங்கள் பயணங்களை ஏற்ற முடியவில்லை.",
+    "tryAgain": "மீண்டும் முயற்சிக்கவும்",
+    "noTripsFound": "{filter} பயணங்கள் எதுவும் இல்லை.",
+    "@noTripsFound": {
+      "placeholders": {
+        "filter": {
+          "type": "String"
+        }
+      }
+    },
+    "tripOptions": "பயண விருப்பங்கள்",
+    "viewDetails": "விவரங்களைப் பார்க்க",
+    "editTrip": "பயணத்தைத் திருத்து",
+    "deleteTrip": "பயணத்தை நீக்கு",
+    "untitledTrip": "பெயரிடப்படாத பயணம்",
+    "travel": "பயணம்",
+    "day": "நாள்",
+    "days": "நாட்கள்",
+
+
+      "journals": "குறிப்புகள்",
+      "journalSubtitle": "பயண நினைவுகளை மீண்டும் நினைவுகூருங்கள்",
+      "yourTravelMemories": "உங்கள் பயண நினைவுகள்",
+      "journalEntries": "பதிவுகள்",
+      "journalTrips": "பயணங்கள்",
+      "journalPhotos": "புகைப்படங்கள்",
+      "searchMemories": "நினைவுகளைத் தேடுங்கள்",
+      "allEntries": "பதிவுகள்",
+      "recent": "சமீபம்",
+      "byTrip": "பயணத்தின் அடிப்படையில்",
+      "allTrips": "அனைத்து பயணங்கள்",
+      "filterMemories": "நினைவுகளை வடிகட்டவும்",
+      "selectTrip": "பயணத்தைத் தேர்ந்தெடுக்கவும்",
+      "featuredMemory": "சிறப்பு நினைவு",
+      "synced": "ஒத்திசை",
+      "savedLocally": "சாதனத்தில் சேமிக்கப்பட்டது",
+      "viewMemory": "நினைவு",
+      "yourMemories": "உங்கள் நினைவுகள்",
+      "sort": "வரிசை",
+      "newest": "புதியவை",
+      "oldest": "பழையவை",
+      "first": "முதலில்",
+      "newestFirst": "புதியவை",
+      "oldestFirst": "பழையவை",
+      "readEntry": "பதிவைப் படிக்கவும்",
+      "editEntry": "பதிவைத் திருத்தவும்",
+      "deleteEntry": "பதிவை நீக்கவும்",
+      "deleteMemoryTitle": "நினைவை நீக்கவா?",
+      "deleteMemoryConfirmation": "இந்தப் பயணக் குறிப்பை நீக்க விரும்புகிறீர்களா?",
+      "journalEntryDeleted": "பயணக் குறிப்பு வெற்றிகரமாக நீக்கப்பட்டது.",
+      "unableToDeleteJournal": "பயணக் குறிப்பை நீக்க முடியவில்லை.",
+      "unableToLoadJournals": "பயணக் குறிப்புகளை ஏற்ற முடியவில்லை.",
+      "noMemoriesFound": "நினைவுகள் எதுவும் இல்லை",
+      "unknownTrip": "அறியப்படாத பயணம்",
+      "filterByTrip": "பயணம்: {trip}",
+      "@filterByTrip": {
+        "placeholders": {
+          "trip": {
+            "type": "String"
+          }
+        }
+      },
+
+  "settingsSubtitle": "கணக்கை நிர்வகித்து மாற்றங்களைச் செய்யுங்கள்",
+  "accountSection": "கணக்கு",
+  "preferencesSection": "விருப்பத்தேர்வுகள்",
+  "supportSection": "ஆதரவு",
+  "manageProfile": "சுயவிவரத்தை நிர்வகிக்கவும்",
+  "personalInformation": "தனிப்பட்ட தகவல்கள்",
+  "securityPrivacy": "பாதுகாப்பு மற்றும் தனியுரிமை",
+  "accountSecurity": "கணக்கு பாதுகாப்பு",
+  "savedPlaces": "சேமித்த இடங்கள்",
+  "favouriteDestinations": "உங்களுக்குப் பிடித்த இடங்கள்",
+  "notificationsTitle": "அறிவிப்புகள்",
+  "pushAlerts": "Push மற்றும் எச்சரிக்கைகள்",
+  "darkMode": "இருண்ட பயன்முறை",
+  "darkModeSubtitle": "முக்கிய ஐந்து திரைகளுக்கும் பொருந்தும்",
+  "appLanguage": "செயலி மொழி",
+  "termsPolicies": "விதிமுறை & கொள்கை",
+  "privacyTerms": "தனியுரிமை மற்றும் சேவை விதிமுறைகள்",
+  "aboutAtlas": "Atlas பற்றி",
+  "missionReleaseNotes": "நோக்கம் மற்றும் வெளியீட்டுக் குறிப்புகள்",
+  "logoutTitle": "வெளியேறு",
+  "logoutConfirmation": "உங்கள் Atlas கணக்கிலிருந்து வெளியேற விரும்புகிறீர்களா?",
+  "logoutSubtitle": "உங்கள் Atlas கணக்கிலிருந்து வெளியேறவும்",
+  "notificationPermissionDenied": "அறிவிப்பு அனுமதி வழங்கப்படவில்லை.",
+  "unableToSignOut": "வெளியேற முடியவில்லை. மீண்டும் முயற்சிக்கவும்.",
+  "atlasUser": "Atlas பயனர்"
+
+
+
+}
+

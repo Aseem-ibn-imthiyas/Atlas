@@ -1,16 +1,18 @@
 
 import 'dart:io';
-
 import 'package:atlas/core/services/local_profile_image_service.dart';
-import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
-import 'package:atlas/shared/widgets/animated_navigation_bar.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:atlas/core/services/firebase_profile_service.dart';
-import 'package:permission_handler/permission_handler.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:atlas/shared/widgets/animated_navigation_bar.dart';
 import 'package:atlas/app/theme/theme_provider.dart';
+import 'package:atlas/app/localization/locale_provider.dart';
+import 'package:atlas/l10n/app_localizations.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:atlas/shared/widgets/connection_status_badge.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -26,6 +28,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   static const Color _teal = Color(0xFF087F70);
 
   bool get _isDarkMode => ref.watch(themeProvider);
+
+  AppLocalizations get _l10n =>
+      AppLocalizations.of(context)!;
 
   Color get _backgroundColor =>
       _isDarkMode ? const Color(0xFF101C22) : Colors.white;
@@ -46,7 +51,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       _isDarkMode ? const Color(0xFF82949D) : const Color(0xFF555F68);
 
   bool _notificationsEnabled = false;
-  final String _selectedLanguage = 'English';
 
   final LocalProfileImageService _profileImageService =
   LocalProfileImageService();
@@ -96,9 +100,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           await openAppSettings();
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
+            SnackBar(
               content: Text(
-                'Notification permission was not granted.',
+                _l10n.notificationPermissionDenied,
               ),
               behavior: SnackBarBehavior.floating,
             ),
@@ -154,53 +158,61 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   void _confirmLogout() {
     showDialog(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: _cardColor,
-        title: Text(
-          'Log Out',
-          style: TextStyle(color: _primaryTextColor),
-        ),
-        content: Text(
-          'Are you sure you want to sign out of your Atlas account?',
-          style: TextStyle(color: _secondaryTextColor),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
+      builder: (dialogContext) {
+        final l10n = AppLocalizations.of(dialogContext)!;
+
+        return AlertDialog(
+          backgroundColor: _cardColor,
+          title: Text(
+            l10n.logoutTitle,
+            style: TextStyle(color: _primaryTextColor),
           ),
-          TextButton(
-            onPressed: () async {
-              Navigator.pop(dialogContext);
-
-              try {
-                await FirebaseAuth.instance.signOut();
-              } catch (e) {
-                if (!mounted) return;
-
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Unable to sign out. Please try again.',
-                    ),
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              }
-            },
-            child: const Text(
-              'Log Out',
-              style: TextStyle(color: Colors.red),
+          content: Text(
+            l10n.logoutConfirmation,
+            style: TextStyle(color: _secondaryTextColor),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(l10n.cancel),
             ),
-          ),
-        ],
-      ),
+            TextButton(
+              onPressed: () async {
+                Navigator.pop(dialogContext);
+
+                try {
+                  await FirebaseAuth.instance.signOut();
+                } catch (e) {
+                  if (!mounted) return;
+
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(l10n.unableToSignOut),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              },
+              child: Text(
+                l10n.logoutTitle,
+                style: const TextStyle(color: Colors.red),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
+  // ============================================================
+  // BUILD
+  // ============================================================
 
   @override
   Widget build(BuildContext context) {
+    final isTamil =
+        ref.watch(localeProvider).languageCode == 'ta';
+
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle(
         statusBarColor: _backgroundColor,
@@ -209,8 +221,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         statusBarBrightness:
         _isDarkMode ? Brightness.dark : Brightness.light,
       ),
-      child: Scaffold(
-        backgroundColor: _backgroundColor,
+        child: Theme(
+          data: Theme.of(context).copyWith(
+            brightness: _isDarkMode
+                ? Brightness.dark
+                : Brightness.light,
+            scaffoldBackgroundColor: _backgroundColor,
+          ),
+          child: Scaffold(
+            backgroundColor: _backgroundColor,
         body: SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(25, 30, 25, 25),
@@ -218,22 +237,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _buildHeader(),
-                const SizedBox(height: 25),
+                const SizedBox(height: 16),
+
+                const ConnectionStatusBadge(),
+                const SizedBox(height: 24),
 
                 _buildProfileCard(),
                 const SizedBox(height: 30),
 
-                _buildSectionLabel('ACCOUNT'),
+                _buildSectionLabel(_l10n.accountSection),
                 const SizedBox(height: 12),
                 _buildAccountSection(),
                 const SizedBox(height: 25),
 
-                _buildSectionLabel('PREFERENCES'),
+                _buildSectionLabel(_l10n.preferencesSection),
                 const SizedBox(height: 12),
-                _buildPreferencesSection(),
+                _buildPreferencesSection(
+                  isTamil ? _l10n.tamil : _l10n.english,
+                ),
                 const SizedBox(height: 25),
 
-                _buildSectionLabel('SUPPORT'),
+                _buildSectionLabel(_l10n.supportSection),
                 const SizedBox(height: 12),
                 _buildSupportSection(),
                 const SizedBox(height: 25),
@@ -247,21 +271,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             ),
           ),
         ),
-        bottomNavigationBar: const AnimatedNavigationBar(
-          selectedIndex: 4,
+            bottomNavigationBar: const AnimatedNavigationBar(
+              selectedIndex: 4,
+            ),
+          ),
         ),
-      ),
     );
   }
 
-
+  // ============================================================
+  // HEADER
+  // ============================================================
 
   Widget _buildHeader() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Settings',
+          _l10n.settings,
           style: TextStyle(
             color: _primaryTextColor,
             fontSize: 29,
@@ -271,7 +298,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         ),
         const SizedBox(height: 5),
         Text(
-          'Manage & Modify Account',
+          _l10n.settingsSubtitle,
           style: TextStyle(
             color: _secondaryTextColor,
             fontSize: 15,
@@ -280,6 +307,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       ],
     );
   }
+
+  // ============================================================
+  // PROFILE CARD
+  // ============================================================
 
   Widget _buildProfileCard() {
     return Container(
@@ -335,7 +366,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           ),
           const SizedBox(height: 12),
           Text(
-            _fullName.isNotEmpty ? _fullName : 'Atlas User',
+            _fullName.isNotEmpty
+                ? _fullName
+                : _l10n.atlasUser,
             style: TextStyle(
               color: _primaryTextColor,
               fontSize: 18,
@@ -355,6 +388,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     );
   }
 
+  // ============================================================
+  // SECTION LABEL
+  // ============================================================
+
   Widget _buildSectionLabel(String label) {
     return Padding(
       padding: const EdgeInsets.only(left: 4),
@@ -370,13 +407,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     );
   }
 
+  // ============================================================
+  // ACCOUNT SECTION
+  // ============================================================
+
   Widget _buildAccountSection() {
     return _sectionContainer(
       children: [
         _navigationTile(
           icon: Icons.person_outline_rounded,
-          title: 'Manage Profile',
-          subtitle: 'Personal information',
+          title: _l10n.manageProfile,
+          subtitle: _l10n.personalInformation,
           onTap: () async {
             await context.push('/profile');
             await _loadProfileImage();
@@ -385,36 +426,40 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         _buildDivider(),
         _navigationTile(
           icon: Icons.shield_outlined,
-          title: 'Security & Privacy',
-          subtitle: 'Account security',
+          title: _l10n.securityPrivacy,
+          subtitle: _l10n.accountSecurity,
           onTap: () => context.push('/security-privacy'),
         ),
         _buildDivider(),
         _navigationTile(
           icon: Icons.bookmark_border_rounded,
-          title: 'Saved Places',
-          subtitle: 'Your favourite destinations',
+          title: _l10n.savedPlaces,
+          subtitle: _l10n.favouriteDestinations,
           onTap: _openSavedPlaces,
         ),
       ],
     );
   }
 
-  Widget _buildPreferencesSection() {
+  // ============================================================
+  // PREFERENCES SECTION
+  // ============================================================
+
+  Widget _buildPreferencesSection(String selectedLanguage) {
     return _sectionContainer(
       children: [
         _switchTile(
           icon: Icons.notifications_none_rounded,
-          title: 'Notifications',
-          subtitle: 'Push & alerts',
+          title: _l10n.notificationsTitle,
+          subtitle: _l10n.pushAlerts,
           value: _notificationsEnabled,
           onChanged: _handleNotificationToggle,
         ),
         _buildDivider(),
         _switchTile(
           icon: Icons.dark_mode_outlined,
-          title: 'Dark Mode',
-          subtitle: 'Applies to the five main screens',
+          title: _l10n.darkMode,
+          subtitle: _l10n.darkModeSubtitle,
           value: ref.watch(themeProvider),
           onChanged: (value) {
             ref.read(themeProvider.notifier).toggleTheme(value);
@@ -423,8 +468,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         _buildDivider(),
         _navigationTile(
           icon: Icons.language_rounded,
-          title: 'Language',
-          subtitle: 'App language',
+          title: _l10n.language,
+          subtitle: _l10n.appLanguage,
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -438,7 +483,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
-                  _selectedLanguage,
+                  selectedLanguage,
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 10,
@@ -460,25 +505,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     );
   }
 
+  // ============================================================
+  // SUPPORT SECTION
+  // ============================================================
+
   Widget _buildSupportSection() {
     return _sectionContainer(
       children: [
         _navigationTile(
           icon: Icons.policy_outlined,
-          title: 'Terms & Policies',
-          subtitle: 'Privacy & terms of service',
+          title: _l10n.termsPolicies,
+          subtitle: _l10n.privacyTerms,
           onTap: () => context.push('/terms'),
         ),
         _buildDivider(),
         _navigationTile(
           icon: Icons.info_outline_rounded,
-          title: 'About Atlas',
-          subtitle: 'Mission & release notes',
+          title: _l10n.aboutAtlas,
+          subtitle: _l10n.missionReleaseNotes,
           onTap: () => context.push('/about'),
         ),
       ],
     );
   }
+
+  // ============================================================
+  // SECTION CONTAINER
+  // ============================================================
 
   Widget _sectionContainer({
     required List<Widget> children,
@@ -506,6 +559,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       child: Column(children: children),
     );
   }
+
+  // ============================================================
+  // NAVIGATION TILE
+  // ============================================================
 
   Widget _navigationTile({
     required IconData icon,
@@ -557,6 +614,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       ),
     );
   }
+
+  // ============================================================
+  // SWITCH TILE
+  // ============================================================
 
   Widget _switchTile({
     required IconData icon,
@@ -615,6 +676,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     );
   }
 
+  // ============================================================
+  // ICON CIRCLE
+  // ============================================================
+
   Widget _iconCircle(IconData icon) {
     return Container(
       width: 40,
@@ -631,6 +696,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     );
   }
 
+  // ============================================================
+  // DIVIDER
+  // ============================================================
+
   Widget _buildDivider() {
     return Divider(
       height: 1,
@@ -638,6 +707,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       color: _borderColor,
     );
   }
+
+  // ============================================================
+  // LOGOUT BUTTON
+  // ============================================================
 
   Widget _buildLogoutButton() {
     return InkWell(
@@ -688,9 +761,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Log Out',
-                    style: TextStyle(
+                  Text(
+                    _l10n.logoutTitle,
+                    style: const TextStyle(
                       color: Color(0xFFB52F35),
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
@@ -698,7 +771,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    'Sign out of your Atlas account',
+                    _l10n.logoutSubtitle,
                     style: TextStyle(
                       color: _secondaryTextColor,
                       fontSize: 11,
@@ -717,6 +790,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       ),
     );
   }
+
+  // ============================================================
+  // FOOTER
+  // ============================================================
 
   Widget _buildFooter() {
     return Center(

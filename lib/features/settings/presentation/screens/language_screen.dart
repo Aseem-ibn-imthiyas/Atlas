@@ -1,21 +1,27 @@
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-class LanguageScreen extends StatefulWidget {
+import 'package:atlas/app/localization/locale_provider.dart';
+
+class LanguageScreen extends ConsumerStatefulWidget {
   const LanguageScreen({super.key});
 
   @override
-  State<LanguageScreen> createState() => _LanguageScreenState();
+  ConsumerState<LanguageScreen> createState() =>
+      _LanguageScreenState();
 }
 
-class _LanguageScreenState extends State<LanguageScreen> {
+class _LanguageScreenState extends ConsumerState<LanguageScreen> {
   static const Color _navy = Color(0xFF173B4A);
   static const Color _teal = Color(0xFF087F70);
   static const Color _turquoise = Color(0xFF9AE9E1);
   static const Color _background = Color(0xFFF7F9FC);
 
-  String _selectedLanguage = 'English';
+  String? _selectedLanguage;
+
+  bool _isSaving = false;
 
   final List<_LanguageOption> _languages = const [
     _LanguageOption(
@@ -32,18 +38,68 @@ class _LanguageScreenState extends State<LanguageScreen> {
     ),
   ];
 
-  void _saveLanguage() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('$_selectedLanguage selected successfully'),
-      ),
-    );
+  String _getCurrentLanguage() {
+    final locale = ref.read(localeProvider);
 
-    context.pop(_selectedLanguage);
+    return locale.languageCode == 'ta' ? 'Tamil' : 'English';
+  }
+
+  void _selectLanguage(String language) {
+    setState(() {
+      _selectedLanguage = language;
+    });
+  }
+
+  Future<void> _saveLanguage() async {
+    if (_isSaving) return;
+
+    final selectedLanguage =
+        _selectedLanguage ?? _getCurrentLanguage();
+
+    setState(() {
+      _isSaving = true;
+    });
+
+    try {
+      final locale = Locale(
+        selectedLanguage == 'Tamil' ? 'ta' : 'en',
+      );
+
+      await ref.read(localeProvider.notifier).setLocale(locale);
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '$selectedLanguage selected successfully',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+
+      context.pop(selectedLanguage);
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _isSaving = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to save language. Please try again.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final currentLanguage =
+        _selectedLanguage ?? _getCurrentLanguage();
+
     return Scaffold(
       backgroundColor: _background,
       body: SafeArea(
@@ -64,7 +120,10 @@ class _LanguageScreenState extends State<LanguageScreen> {
                     ..._languages.map(
                           (language) => Padding(
                         padding: const EdgeInsets.only(bottom: 13),
-                        child: _buildLanguageCard(language),
+                        child: _buildLanguageCard(
+                          language,
+                          currentLanguage,
+                        ),
                       ),
                     ),
                   ],
@@ -208,15 +267,14 @@ class _LanguageScreenState extends State<LanguageScreen> {
     );
   }
 
-  Widget _buildLanguageCard(_LanguageOption language) {
-    final selected = _selectedLanguage == language.name;
+  Widget _buildLanguageCard(
+      _LanguageOption language,
+      String currentLanguage,
+      ) {
+    final selected = currentLanguage == language.name;
 
     return GestureDetector(
-      onTap: () {
-        setState(() {
-          _selectedLanguage = language.name;
-        });
-      },
+      onTap: () => _selectLanguage(language.name),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 250),
         width: double.infinity,
@@ -332,7 +390,7 @@ class _LanguageScreenState extends State<LanguageScreen> {
             width: double.infinity,
             height: 57,
             child: ElevatedButton(
-              onPressed: _saveLanguage,
+              onPressed: _isSaving ? null : _saveLanguage,
               style: ElevatedButton.styleFrom(
                 backgroundColor: _teal,
                 foregroundColor: Colors.white,
@@ -341,7 +399,16 @@ class _LanguageScreenState extends State<LanguageScreen> {
                   borderRadius: BorderRadius.circular(35),
                 ),
               ),
-              child: const Text(
+              child: _isSaving
+                  ? const SizedBox(
+                width: 21,
+                height: 21,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Colors.white,
+                ),
+              )
+                  : const Text(
                 'Save Language',
                 style: TextStyle(
                   fontSize: 14,

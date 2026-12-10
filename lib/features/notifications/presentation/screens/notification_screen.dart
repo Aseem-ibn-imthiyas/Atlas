@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../app/theme/theme_provider.dart';
 import '../../../../core/services/notification_service.dart';
+import '../../../../l10n/app_localizations.dart';
 import '../../data/notification_model.dart';
 
 class NotificationScreen extends ConsumerStatefulWidget {
@@ -60,7 +61,9 @@ class _NotificationScreenState
     }
   }
 
-  Future<void> _markAsRead(NotificationModel notification) async {
+  Future<void> _markAsRead(
+      NotificationModel notification,
+      ) async {
     if (notification.isRead) return;
 
     try {
@@ -71,47 +74,58 @@ class _NotificationScreenState
   }
 
   String _getCategory(DateTime? date) {
-    if (date == null) return 'Earlier';
+    final l10n = AppLocalizations.of(context)!;
+
+    if (date == null) return l10n.earlier;
 
     final now = DateTime.now();
     final notificationDate = date.toLocal();
 
     final today = DateTime(now.year, now.month, now.day);
     final yesterday = today.subtract(const Duration(days: 1));
+
     final dateOnly = DateTime(
       notificationDate.year,
       notificationDate.month,
       notificationDate.day,
     );
 
-    if (dateOnly == today) return 'Today';
-    if (dateOnly == yesterday) return 'Yesterday';
+    if (dateOnly == today) return l10n.today;
+    if (dateOnly == yesterday) return l10n.yesterday;
 
-    return 'Earlier';
+    return l10n.earlier;
   }
 
   String _getTime(DateTime? date) {
-    if (date == null) return 'Just now';
+    final l10n = AppLocalizations.of(context)!;
+
+    if (date == null) return l10n.justNow;
 
     final difference = DateTime.now().difference(date.toLocal());
 
     if (difference.isNegative || difference.inMinutes < 1) {
-      return 'Just now';
+      return l10n.justNow;
     }
 
     if (difference.inMinutes < 60) {
-      return '${difference.inMinutes} min ago';
+      return l10n.minutesAgo(
+        difference.inMinutes.toString(),
+      );
     }
 
     if (difference.inHours < 24) {
-      return '${difference.inHours} hours ago';
+      return l10n.hoursAgo(
+        difference.inHours.toString(),
+      );
     }
 
     if (difference.inDays == 1) {
-      return 'Yesterday';
+      return l10n.yesterday;
     }
 
-    return '${difference.inDays} days ago';
+    return l10n.daysAgo(
+      difference.inDays.toString(),
+    );
   }
 
   IconData _getNotificationIcon(String type) {
@@ -157,6 +171,8 @@ class _NotificationScreenState
   }
 
   Widget _buildHeader(int unreadCount) {
+    final l10n = AppLocalizations.of(context)!;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -173,7 +189,7 @@ class _NotificationScreenState
             const SizedBox(width: 9),
             Expanded(
               child: Text(
-                'Notifications',
+                l10n.notifications,
                 style: TextStyle(
                   color: _primaryText,
                   fontSize: 29,
@@ -193,7 +209,9 @@ class _NotificationScreenState
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
-                  '$unreadCount New',
+                  l10n.newNotifications(
+                    unreadCount.toString(),
+                  ),
                   style: const TextStyle(
                     color: _teal,
                     fontSize: 12,
@@ -205,7 +223,7 @@ class _NotificationScreenState
         ),
         const SizedBox(height: 5),
         Text(
-          'Stay updated on your travel activities',
+          l10n.notificationsSubtitle,
           style: TextStyle(
             color: _secondaryText,
             fontSize: 15,
@@ -217,7 +235,10 @@ class _NotificationScreenState
 
   Widget _buildSectionHeader(String title) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 13, top: 25),
+      padding: const EdgeInsets.only(
+        bottom: 13,
+        top: 25,
+      ),
       child: Text(
         title,
         style: TextStyle(
@@ -360,6 +381,8 @@ class _NotificationScreenState
   }
 
   Widget _buildEmptyState() {
+    final l10n = AppLocalizations.of(context)!;
+
     return Padding(
       padding: const EdgeInsets.only(top: 110),
       child: Center(
@@ -380,7 +403,7 @@ class _NotificationScreenState
             ),
             const SizedBox(height: 20),
             Text(
-              'You’re All Caught Up!',
+              l10n.allCaughtUp,
               style: TextStyle(
                 color: _primaryText,
                 fontSize: 18,
@@ -389,7 +412,7 @@ class _NotificationScreenState
             ),
             const SizedBox(height: 8),
             Text(
-              'You have no notifications at the moment.',
+              l10n.noNotifications,
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: _secondaryText,
@@ -405,6 +428,7 @@ class _NotificationScreenState
   @override
   Widget build(BuildContext context) {
     final isDarkMode = ref.watch(themeProvider);
+    final l10n = AppLocalizations.of(context)!;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle(
@@ -427,7 +451,7 @@ class _NotificationScreenState
               if (snapshot.hasError) {
                 return Center(
                   child: Text(
-                    'Could not load notifications.\nPlease try again.',
+                    l10n.couldNotLoadNotifications,
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: _secondaryText,
@@ -455,7 +479,10 @@ class _NotificationScreenState
 
               return SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(
-                  35, 32, 35, 24,
+                  35,
+                  32,
+                  35,
+                  24,
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -475,7 +502,7 @@ class _NotificationScreenState
                                 vertical: 8,
                               ),
                               child: Text(
-                                'Mark all as read',
+                                l10n.markAllAsRead,
                                 style: TextStyle(
                                   color: _isDarkMode
                                       ? const Color(0xFF38C6C7)
@@ -488,15 +515,15 @@ class _NotificationScreenState
                           ),
                         ),
                       _buildNotificationSection(
-                        'Today',
+                        l10n.today,
                         notifications,
                       ),
                       _buildNotificationSection(
-                        'Yesterday',
+                        l10n.yesterday,
                         notifications,
                       ),
                       _buildNotificationSection(
-                        'Earlier',
+                        l10n.earlier,
                         notifications,
                       ),
                     ],

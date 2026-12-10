@@ -1,0 +1,278 @@
+
+{
+  "@@locale": "en",
+  "appTitle": "Atlas",
+  "settings": "Settings",
+  "language": "Language",
+  "english": "English",
+  "tamil": "Tamil",
+
+  "online": "Online",
+  "offline": "Offline",
+  "helloUser": "Hello, {userName}! 👋",
+  "@helloUser": {
+    "placeholders": {
+      "userName": {
+        "type": "String"
+      }
+    }
+  },
+  "homeSubtitle": "Ready for your next adventure?",
+
+  "upcomingTrip": "UPCOMING TRIP",
+  "yourNextAdventure": "YOUR NEXT ADVENTURE",
+  "yourNextDestination": "Your next destination",
+  "readyToExplore": "Ready to explore?",
+  "createTripStartPlanning": "Create a trip and start planning",
+  "viewTrip": "View Trip",
+  "explore": "Explore",
+  "itinerary": "Itinerary",
+  "myTrips": "My Trips",
+
+  "exploreDestinations": "Explore Destinations",
+  "seeAll": "See All",
+  "noDestinationsAvailable": "No destinations available yet.",
+  "destination": "Destination",
+  "discoverBeautifulDestination": "Discover this beautiful destination.",
+
+  "yourSavedPlaces": "Your Saved Places",
+  "noSavedPlaces": "No saved places yet",
+  "saveDestinationsHint": "Save destinations to find them here.",
+
+  "totalTrips": "Total Trips",
+  "upcoming": "Upcoming",
+  "placesSaved": "Places Saved",
+  "journalEntries": "Journal Entries",
+  "travelOverview": "Your Travel Overview",
+
+  "journalEntryCount": "Entries",
+  "journalTripCount": "Trips",
+  "journalPhotoCount": "Photos",
+
+  "travelMemories": "Travel Memories",
+  "noTravelMemories": "No travel memories yet",
+  "createJournalHint": "Create a journal entry to capture your journey.",
+  "myTravelExperience": "My Travel Experience",
+  "locationNotSpecified": "Location not specified",
+  "memoryFromJourney": "A memory from your journey.",
+
+  "dateNotSet": "Date not set",
+  "upcomingAdventure": "Upcoming adventure",
+
+  "removedFromSavedPlaces": "Removed from saved places.",
+  "addedToSavedPlaces": "Added to saved places.",
+  "unableToUpdateSavedPlaces": "Unable to update saved places.",
+  "unableToRemoveSavedPlace": "Unable to remove saved place.",
+
+  "categoryDestination": "DESTINATION",
+
+  "notifications": "Notifications",
+  "notificationsSubtitle": "Stay updated on your travel activities",
+  "newNotifications": "{count} New",
+  "@newNotifications": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "today": "Today",
+  "yesterday": "Yesterday",
+  "earlier": "Earlier",
+  "justNow": "Just now",
+  "minutesAgo": "{count} min ago",
+  "@minutesAgo": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "hoursAgo": "{count} hours ago",
+  "@hoursAgo": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "daysAgo": "{count} days ago",
+  "@daysAgo": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "markAllAsRead": "Mark all as read",
+  "allCaughtUp": "You’re All Caught Up!",
+  "noNotifications": "You have no notifications at the moment.",
+  "couldNotLoadNotifications": "Could not load notifications.\nPlease try again.",
+
+
+  "exploreSubtitle": "Discover extraordinary destinations",
+  "searchDestinations": "Search destinations",
+  "destinationFiltersComingSoon": "Destination filters coming soon.",
+  "all": "All",
+  "nature": "Nature",
+  "beaches": "Beaches",
+  "culture": "Culture",
+  "heritage": "Heritage",
+  "wildlife": "Wildlife",
+  "featured": "FEATURED",
+  "offlineReady": "✓ Offline Ready",
+  "featuredDestinationError": "Could not load featured destination.",
+  "featuredDestinationDescription": "Experience ethereal misty peaks, sweeping green tea plantations, and the world-famous scenic railway.",
+  "scenicRail": "Scenic Rail",
+  "waterfalls": "Waterfalls",
+  "exploreGuide": "Explore Guide",
+  "popularDestinations": "Popular Destinations",
+  "allDestinations": "All Destinations",
+  "allDestinationsComingSoon": "All destinations coming soon.",
+  "popularDestinationsError": "Could not load popular destinations.",
+  "noPopularDestinations": "No popular destinations available.",
+  "exploreInterests": "Explore by Interest",
+  "adventure": "Adventure",
+  "exploreNature": "Explore nature",
+  "exploreBeaches": "Explore beaches",
+  "exploreCulture": "Explore culture",
+  "exploreAdventure": "Explore adventure",
+  "interestComingSoon": "{interest} destinations coming soon.",
+  "@interestComingSoon": {
+    "placeholders": {
+      "interest": {
+        "type": "String"
+      }
+    }
+  },
+  "destinationsError": "Could not load destinations.",
+  "noDestinations": "No destinations available.",
+  "sortBy": "Sort by:",
+  "popular": "Popular",
+  "name": "Name",
+  "rating": "Rating",
+  "destinationsCount": "{count} destinations",
+  "@destinationsCount": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+
+    "myTripsSubtitle": "Your journeys, all in one place",
+    "tripAll": "All",
+    "tripUpcoming": "Upcoming",
+    "tripOngoing": "Ongoing",
+    "tripCompleted": "Completed",
+    "deleteTripTitle": "Delete Trip?",
+    "deleteTripConfirmation": "Are you sure you want to delete {tripName}?",
+    "@deleteTripConfirmation": {
+      "placeholders": {
+        "tripName": {
+          "type": "String"
+        }
+      }
+    },
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "tripDeletedSuccessfully": "Trip deleted successfully.",
+    "couldNotDeleteTrip": "Could not delete trip: {error}",
+    "@couldNotDeleteTrip": {
+      "placeholders": {
+        "error": {
+          "type": "String"
+        }
+      }
+    },
+    "couldNotLoadTrips": "Could not load your trips.",
+    "tryAgain": "Try Again",
+    "noTripsFound": "No {filter} trips found.",
+    "@noTripsFound": {
+      "placeholders": {
+        "filter": {
+          "type": "String"
+        }
+      }
+    },
+    "tripOptions": "Trip options",
+    "viewDetails": "View Details",
+    "editTrip": "Edit Trip",
+    "deleteTrip": "Delete Trip",
+    "untitledTrip": "Untitled Trip",
+    "travel": "Travel",
+    "day": "Day",
+    "days": "Days",
+
+  "journals": "Journals",
+        "journalSubtitle": "Recall Travel Memories",
+        "yourTravelMemories": "YOUR TRAVEL MEMORIES",
+        "journalEntries": "Entries",
+        "journalTrips": "Trips",
+        "journalPhotos": "Photos",
+        "searchMemories": "Search memories",
+        "allEntries": "All Entries",
+        "recent": "Recent",
+        "byTrip": "By Trip",
+        "allTrips": "All Trips",
+        "filterMemories": "Filter Memories",
+        "selectTrip": "Select Trip",
+        "featuredMemory": "FEATURED MEMORY",
+        "synced": "Synced",
+        "savedLocally": "Saved locally",
+        "viewMemory": "View Memory",
+        "yourMemories": "Your Memories",
+        "sort": "Sort",
+        "newest": "Newest",
+        "oldest": "Oldest",
+        "first": "first",
+        "newestFirst": "Newest first",
+        "oldestFirst": "Oldest first",
+        "readEntry": "Read Entry",
+        "editEntry": "Edit Entry",
+        "deleteEntry": "Delete Entry",
+        "deleteMemoryTitle": "Delete Memory?",
+        "deleteMemoryConfirmation": "Are you sure you want to delete this journal entry?",
+        "journalEntryDeleted": "Journal entry deleted successfully.",
+        "unableToDeleteJournal": "Unable to delete journal entry.",
+        "unableToLoadJournals": "Unable to load journal entries.",
+        "noMemoriesFound": "No memories found",
+        "unknownTrip": "Unknown Trip",
+        "filterByTrip": "By Trip: {trip}",
+        "@filterByTrip": {
+          "placeholders": {
+            "trip": {
+              "type": "String"
+            }
+          }
+        },
+
+
+  "settingsSubtitle": "Manage & Modify Account",
+  "accountSection": "ACCOUNT",
+  "preferencesSection": "PREFERENCES",
+  "supportSection": "SUPPORT",
+  "manageProfile": "Manage Profile",
+  "personalInformation": "Personal information",
+  "securityPrivacy": "Security & Privacy",
+  "accountSecurity": "Account security",
+  "savedPlaces": "Saved Places",
+  "favouriteDestinations": "Your favourite destinations",
+  "notificationsTitle": "Notifications",
+  "pushAlerts": "Push & alerts",
+  "darkMode": "Dark Mode",
+  "darkModeSubtitle": "Applies to the five main screens",
+  "appLanguage": "App language",
+  "termsPolicies": "Terms & Policies",
+  "privacyTerms": "Privacy & terms of service",
+  "aboutAtlas": "About Atlas",
+  "missionReleaseNotes": "Mission & release notes",
+  "logoutTitle": "Log Out",
+  "logoutConfirmation": "Are you sure you want to sign out of your Atlas account?",
+  "logoutSubtitle": "Sign out of your Atlas account",
+  "notificationPermissionDenied": "Notification permission was not granted.",
+  "unableToSignOut": "Unable to sign out. Please try again.",
+  "atlasUser": "Atlas User"
+
+
+}

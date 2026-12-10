@@ -1,17 +1,20 @@
 
 import 'dart:io';
-
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-
+import 'package:intl/intl.dart';
+import 'package:atlas/l10n/app_localizations.dart';
 import '../../../../shared/widgets/animated_navigation_bar.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/theme_provider.dart';
 import '../../../../core/services/saved_places_service.dart';
+import 'package:atlas/shared/widgets/connection_status_badge.dart';
+
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -104,28 +107,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   String _formatDate(dynamic value) {
     final date = _toDate(value);
+    final l10n = AppLocalizations.of(context)!;
 
-    if (date == null) return 'Date not set';
+    if (date == null) return l10n.dateNotSet;
 
-    const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-    ];
-
-    return '${date.day} ${months[date.month - 1]} ${date.year}';
+    return DateFormat(
+      'd MMM yyyy',
+      Localizations.localeOf(context).toLanguageTag(),
+    ).format(date);
   }
 
   String _formatShortDate(dynamic value) {
     final date = _toDate(value);
+    final l10n = AppLocalizations.of(context)!;
 
-    if (date == null) return 'Upcoming adventure';
+    if (date == null) return l10n.upcomingAdventure;
 
-    const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-    ];
-
-    return '${date.day} ${months[date.month - 1]}';
+    return DateFormat(
+      'd MMM',
+      Localizations.localeOf(context).toLanguageTag(),
+    ).format(date);
   }
 
   List<Map<String, dynamic>> _sortByDate(
@@ -260,7 +261,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                   HomeHeader(
                                     userName: _userName(),
                                   ),
-                                  const SizedBox(height: 24),
+                                  const SizedBox(height: 16),
+
+                                  const SizedBox(
+                                    width: double.infinity,
+                                    child: ConnectionStatusBadge(),
+                                  ),
+                                  const SizedBox(height: 16),
 
                                   NextAdventureCard(
                                     trip: nextTrip,
@@ -351,12 +358,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
       if (!mounted) return;
 
+      final l10n = AppLocalizations.of(context)!;
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             isSaved
-                ? 'Removed from saved places.'
-                : 'Added to saved places.',
+                ? l10n.removedFromSavedPlaces
+                : l10n.addedToSavedPlaces,
           ),
           behavior: SnackBarBehavior.floating,
         ),
@@ -364,9 +373,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     } catch (error) {
       if (!mounted) return;
 
+      final l10n = AppLocalizations.of(context)!;
+
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Unable to update saved places.'),
+        SnackBar(
+          content: Text(l10n.unableToUpdateSavedPlaces),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -378,6 +389,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 // HOME HEADER
 // --------------------------------------------------
 
+
 class HomeHeader extends StatelessWidget {
   final String userName;
 
@@ -388,6 +400,8 @@ class HomeHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -402,47 +416,18 @@ class HomeHeader extends StatelessWidget {
                 letterSpacing: 1.5,
               ),
             ),
+
             const Spacer(),
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 9,
-                vertical: 5,
-              ),
-              decoration: BoxDecoration(
-                color: context.isHomeDark
-                    ? const Color(0xFF254239)
-                    : const Color(0xFFE8F8EF),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.circle,
-                    color: Color(0xFF41AE7E),
-                    size: 8,
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    'Online',
-                    style: TextStyle(
-                      color: context.isHomeDark
-                          ? const Color(0xFF91D9AF)
-                          : const Color(0xFF287B52),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
+
             Container(
               width: 38,
               height: 38,
               decoration: BoxDecoration(
                 color: context.homeCard,
                 shape: BoxShape.circle,
-                border: Border.all(color: context.homeBorder),
+                border: Border.all(
+                  color: context.homeBorder,
+                ),
               ),
               child: IconButton(
                 padding: EdgeInsets.zero,
@@ -458,18 +443,22 @@ class HomeHeader extends StatelessWidget {
             ),
           ],
         ),
+
         const SizedBox(height: 22),
+
         Text(
-          'Hello, $userName! 👋',
+          l10n.helloUser(userName),
           style: TextStyle(
             color: context.homePrimaryText,
             fontSize: 23,
             fontWeight: FontWeight.bold,
           ),
         ),
+
         const SizedBox(height: 5),
+
         Text(
-          'Ready for your next adventure?',
+          l10n.homeSubtitle,
           style: TextStyle(
             color: context.homeSecondaryText,
             fontSize: 13,
@@ -479,6 +468,8 @@ class HomeHeader extends StatelessWidget {
     );
   }
 }
+
+
 
 // --------------------------------------------------
 // NEXT ADVENTURE CARD
@@ -500,10 +491,11 @@ class NextAdventureCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final hasTrip = trip != null;
 
     final destinationName =
-        trip?['destination']?.toString() ?? 'Your next destination';
+        trip?['destination']?.toString() ?? l10n.yourNextDestination;
 
     final tripName =
         trip?['tripName']?.toString() ?? destinationName;
@@ -571,7 +563,9 @@ class NextAdventureCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
-                    hasTrip ? 'UPCOMING TRIP' : 'YOUR NEXT ADVENTURE',
+                    hasTrip
+                        ? l10n.upcomingTrip
+                        : l10n.yourNextAdventure,
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 9,
@@ -582,7 +576,7 @@ class NextAdventureCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  hasTrip ? tripName : 'Ready to explore?',
+                  hasTrip ? tripName : l10n.readyToExplore,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -604,7 +598,7 @@ class NextAdventureCard extends StatelessWidget {
                       child: Text(
                         hasTrip
                             ? '$destinationName • ${formatDate(trip?['startDate'])}'
-                            : 'Create a trip and start planning',
+                            : l10n.createTripStartPlanning,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -621,7 +615,7 @@ class NextAdventureCard extends StatelessWidget {
                     Expanded(
                       child: _tripButton(
                         context,
-                        label: hasTrip ? 'View Trip' : 'Explore',
+                        label: hasTrip ? l10n.viewTrip : l10n.explore,
                         onPressed: () {
                           if (hasTrip) {
                             context.push(
@@ -638,7 +632,7 @@ class NextAdventureCard extends StatelessWidget {
                     Expanded(
                       child: _tripButton(
                         context,
-                        label: hasTrip ? 'Itinerary' : 'My Trips',
+                        label: hasTrip ? l10n.itinerary : l10n.myTrips,
                         onPressed: () {
                           if (hasTrip) {
                             context.push(
@@ -711,6 +705,7 @@ class DestinationSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final items = List<Map<String, dynamic>>.from(destinations);
 
     items.sort((a, b) {
@@ -739,7 +734,7 @@ class DestinationSection extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                'Explore Destinations',
+                l10n.exploreDestinations,
                 style: TextStyle(
                   color: context.homePrimaryText,
                   fontSize: 18,
@@ -750,7 +745,7 @@ class DestinationSection extends StatelessWidget {
             TextButton(
               onPressed: () => context.push('/explore'),
               child: Text(
-                'See All',
+                l10n.seeAll,
                 style: TextStyle(
                   color: AppColors.secondary,
                   fontSize: 12,
@@ -766,7 +761,7 @@ class DestinationSection extends StatelessWidget {
             height: 120,
             child: Center(
               child: Text(
-                'No destinations available yet.',
+                l10n.noDestinationsAvailable,
                 style: TextStyle(
                   color: context.homeSecondaryText,
                 ),
@@ -803,15 +798,19 @@ class DestinationSection extends StatelessWidget {
       Map<String, dynamic> destination,
       bool isSaved,
       ) {
+    final l10n = AppLocalizations.of(context)!;
+
     final id = destination['id']?.toString() ?? '';
-    final name = destination['name']?.toString() ?? 'Destination';
-    final category =
-        destination['category']?.toString() ?? 'DESTINATION';
+    final name = destination['name']?.toString() ?? l10n.destination;
+
+    final category = destination['category']?.toString() ??
+        l10n.categoryDestination;
+
     final location = destination['location']?.toString() ?? '';
     final rating = (destination['rating'] ?? 0).toString();
-    final description =
-        destination['description']?.toString() ??
-            'Discover this beautiful destination.';
+
+    final description = destination['description']?.toString() ??
+        l10n.discoverBeautifulDestination;
 
     return GestureDetector(
       onTap: () {
@@ -973,6 +972,8 @@ class SavedPlacesSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -980,7 +981,7 @@ class SavedPlacesSection extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                'Your Saved Places',
+                l10n.yourSavedPlaces,
                 style: TextStyle(
                   color: context.homePrimaryText,
                   fontSize: 18,
@@ -991,7 +992,7 @@ class SavedPlacesSection extends StatelessWidget {
             TextButton(
               onPressed: () => context.push('/saved-places'),
               child: Text(
-                'See All',
+                l10n.seeAll,
                 style: TextStyle(
                   color: AppColors.secondary,
                   fontSize: 12,
@@ -1022,7 +1023,7 @@ class SavedPlacesSection extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'No saved places yet',
+                  l10n.noSavedPlaces,
                   style: TextStyle(
                     color: context.homePrimaryText,
                     fontWeight: FontWeight.w600,
@@ -1030,7 +1031,7 @@ class SavedPlacesSection extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Save destinations to find them here.',
+                  l10n.saveDestinationsHint,
                   style: TextStyle(
                     color: context.homeSecondaryText,
                     fontSize: 11,
@@ -1062,8 +1063,10 @@ class SavedPlacesSection extends StatelessWidget {
       BuildContext context,
       Map<String, dynamic> place,
       ) {
+    final l10n = AppLocalizations.of(context)!;
+
     final id = place['id']?.toString() ?? '';
-    final name = place['name']?.toString() ?? 'Destination';
+    final name = place['name']?.toString() ?? l10n.destination;
     final location = place['location']?.toString() ?? '';
 
     return GestureDetector(
@@ -1130,9 +1133,9 @@ class SavedPlacesSection extends StatelessWidget {
                           if (!context.mounted) return;
 
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
+                            SnackBar(
                               content: Text(
-                                'Unable to remove saved place.',
+                                l10n.unableToRemoveSavedPlace,
                               ),
                             ),
                           );
@@ -1261,27 +1264,29 @@ class TravelOverview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+
     final statistics = [
       {
-        'title': 'Total Trips',
+        'title': l10n.totalTrips,
         'value': totalTrips.toString().padLeft(2, '0'),
         'icon': Icons.luggage_outlined,
         'color': const Color(0xFF20AFAF),
       },
       {
-        'title': 'Upcoming',
+        'title': l10n.upcoming,
         'value': upcomingTrips.toString().padLeft(2, '0'),
         'icon': Icons.calendar_month_outlined,
         'color': const Color(0xFF41AE7E),
       },
       {
-        'title': 'Places Saved',
+        'title': l10n.placesSaved,
         'value': savedCount.toString().padLeft(2, '0'),
         'icon': Icons.bookmark_border_rounded,
         'color': const Color(0xFFE5A642),
       },
       {
-        'title': 'Journal Entries',
+        'title': l10n.journalEntries,
         'value': journalCount.toString().padLeft(2, '0'),
         'icon': Icons.menu_book_outlined,
         'color': const Color(0xFF8B79C6),
@@ -1292,7 +1297,7 @@ class TravelOverview extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Your Travel Overview',
+          l10n.travelOverview,
           style: TextStyle(
             color: context.homePrimaryText,
             fontSize: 18,
@@ -1392,6 +1397,8 @@ class TravelMemories extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+
     final sortedEntries = List<Map<String, dynamic>>.from(entries);
 
     sortedEntries.sort((a, b) {
@@ -1410,7 +1417,7 @@ class TravelMemories extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                'Travel Memories',
+                l10n.travelMemories,
                 style: TextStyle(
                   color: context.homePrimaryText,
                   fontSize: 18,
@@ -1421,7 +1428,7 @@ class TravelMemories extends StatelessWidget {
             TextButton(
               onPressed: () => context.push('/journal'),
               child: Text(
-                'See All',
+                l10n.seeAll,
                 style: TextStyle(
                   color: AppColors.secondary,
                   fontSize: 12,
@@ -1454,7 +1461,7 @@ class TravelMemories extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'No travel memories yet',
+                        l10n.noTravelMemories,
                         style: TextStyle(
                           color: context.homePrimaryText,
                           fontWeight: FontWeight.bold,
@@ -1462,7 +1469,7 @@ class TravelMemories extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Create a journal entry to capture your journey.',
+                        l10n.createJournalHint,
                         style: TextStyle(
                           color: context.homeSecondaryText,
                           fontSize: 11,
@@ -1507,7 +1514,7 @@ class TravelMemories extends StatelessWidget {
                       children: [
                         Text(
                           latest['title']?.toString() ??
-                              'My Travel Experience',
+                              l10n.myTravelExperience,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -1528,7 +1535,7 @@ class TravelMemories extends StatelessWidget {
                             Expanded(
                               child: Text(
                                 latest['location']?.toString() ??
-                                    'Location not specified',
+                                    l10n.locationNotSpecified,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -1543,7 +1550,7 @@ class TravelMemories extends StatelessWidget {
                         Text(
                           latest['story']?.toString() ??
                               latest['description']?.toString() ??
-                              'A memory from your journey.',
+                              l10n.memoryFromJourney,
                           maxLines: 3,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(

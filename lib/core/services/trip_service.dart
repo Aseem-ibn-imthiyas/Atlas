@@ -1,12 +1,16 @@
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'notification_service.dart';
 import 'package:flutter/foundation.dart';
+
+import 'notification_service.dart';
+import 'sync_status_service.dart';
 
 class TripService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
+
+  final SyncStatusService _syncStatusService = SyncStatusService();
 
   CollectionReference<Map<String, dynamic>> get _tripsCollection =>
       _firestore.collection('trips');
@@ -20,6 +24,18 @@ class TripService {
 
     return user.uid;
   }
+
+  // RECORD SUCCESSFUL SERVER SYNCHRONIZATION
+  Future<void> _recordSuccessfulSync() async {
+    try {
+      await _syncStatusService.markSuccessfulSync(
+        userId: _userId,
+      );
+    } catch (e) {
+      debugPrint('Sync timestamp update failed: $e');
+    }
+  }
+
 
   // CREATE TRIP
   Future<String> createTrip({
@@ -35,8 +51,11 @@ class TripService {
     String coverImage = '',
     bool isSaved = false,
   }) async {
+    final userId = _userId;
+    final document = _tripsCollection.doc();
+
     final tripData = {
-      'userId': _userId,
+      'userId': userId,
       'tripName': tripName.trim(),
       'destination': destination,
       'destinationDistrict': destinationDistrict,
@@ -52,22 +71,30 @@ class TripService {
       'updatedAt': null,
     };
 
-    final document = await _tripsCollection.add(tripData);
+    // Start the Firestore write.
+    // Firestore queues it locally when offline.
+    document.set(tripData).then((_) async {
+      await _recordSuccessfulSync();
 
-// Create notification after successful trip creation.
-    try {
-      await NotificationService().createNotification(
-        title: 'Trip Created Successfully',
-        message: 'Your trip to $destination has been created successfully.',
-        type: 'trip_created',
-        referenceId: document.id,
-      );
-    } catch (e) {
-      debugPrint('Trip notification creation failed: $e');
-    }
+      try {
+        await NotificationService().createNotification(
+          title: 'Trip Created Successfully',
+          message:
+          'Your trip to $destination has been created successfully.',
+          type: 'trip_created',
+          referenceId: document.id,
+        );
+      } catch (e) {
+        debugPrint('Trip notification creation failed: $e');
+      }
+    }).catchError((error) {
+      debugPrint('Trip creation synchronization failed: $error');
+    });
 
+    // Return immediately without waiting for server synchronization.
     return document.id;
   }
+
 
   // GET ALL USER TRIPS
   Future<List<Map<String, dynamic>>> getTrips() async {
@@ -75,6 +102,12 @@ class TripService {
         .where('userId', isEqualTo: _userId)
         .orderBy('createdAt', descending: true)
         .get();
+
+    // Only record server-confirmed reads.
+    if (!snapshot.metadata.isFromCache &&
+        !snapshot.metadata.hasPendingWrites) {
+      await _recordSuccessfulSync();
+    }
 
     return snapshot.docs.map((doc) {
       return {
@@ -84,9 +117,34 @@ class TripService {
     }).toList();
   }
 
+
+
+  // LISTEN TO ALL USER TRIPS (REAL-TIME + OFFLINE)
+  Stream<List<Map<String, dynamic>>> watchTrips() {
+    return _tripsCollection
+        .where('userId', isEqualTo: _userId)
+        .orderBy('createdAt', descending: true)
+        .snapshots(includeMetadataChanges: true)
+        .map((snapshot) {
+      return snapshot.docs.map((doc) {
+        return {
+          'id': doc.id,
+          ...doc.data(),
+        };
+      }).toList();
+    });
+  }
+
+
   // GET SINGLE TRIP
   Future<Map<String, dynamic>?> getTrip(String tripId) async {
     final document = await _tripsCollection.doc(tripId).get();
+
+    // Only record server-confirmed reads.
+    if (!document.metadata.isFromCache &&
+        !document.metadata.hasPendingWrites) {
+      await _recordSuccessfulSync();
+    }
 
     if (!document.exists) return null;
 
@@ -102,40 +160,54 @@ class TripService {
     };
   }
 
+
   // UPDATE TRIP
   Future<void> updateTrip({
     required String tripId,
     required Map<String, dynamic> updates,
   }) async {
     final document = _tripsCollection.doc(tripId);
-    final snapshot = await document.get();
+    final userId = _userId;
 
-    if (!snapshot.exists || snapshot.data()?['userId'] != _userId) {
+    // Read from the local cache so this check works offline.
+    final snapshot = await document.get(
+      const GetOptions(source: Source.cache),
+    );
+
+    if (!snapshot.exists || snapshot.data()?['userId'] != userId) {
       throw Exception('Trip not found or access denied.');
     }
 
-    await document.update({
+    final destination =
+        updates['destination']?.toString() ??
+            snapshot.data()?['destination']?.toString() ??
+            'your destination';
+
+    // Start the update without waiting for server acknowledgement.
+    document.update({
       ...updates,
       'updatedAt': FieldValue.serverTimestamp(),
+    }).then((_) async {
+      await _recordSuccessfulSync();
+
+      // Create notification after successful server synchronization.
+      try {
+        await NotificationService().createNotification(
+          title: 'Trip Updated Successfully',
+          message: 'Your trip to $destination has been updated successfully.',
+          type: 'trip_updated',
+          referenceId: tripId,
+        );
+      } catch (e) {
+        debugPrint('Trip update notification creation failed: $e');
+      }
+    }).catchError((error) {
+      debugPrint('Trip update synchronization failed: $error');
     });
 
-    // Create notification after successful trip update.
-    try {
-      final destination =
-          updates['destination']?.toString() ??
-              snapshot.data()?['destination']?.toString() ??
-              'your destination';
-
-      await NotificationService().createNotification(
-        title: 'Trip Updated Successfully',
-        message: 'Your trip to $destination has been updated successfully.',
-        type: 'trip_updated',
-        referenceId: tripId,
-      );
-    } catch (e) {
-      debugPrint('Trip update notification creation failed: $e');
-    }
+    // Return immediately while Firestore synchronizes in the background.
   }
+
 
   // DELETE TRIP
   Future<void> deleteTrip(String tripId) async {
@@ -151,6 +223,8 @@ class TripService {
 
     // Delete the trip first.
     await document.delete();
+
+    await _recordSuccessfulSync();
 
     // Create notification after successful deletion.
     try {
@@ -181,5 +255,7 @@ class TripService {
       'isSaved': isSaved,
       'updatedAt': FieldValue.serverTimestamp(),
     });
+
+    await _recordSuccessfulSync();
   }
 }
