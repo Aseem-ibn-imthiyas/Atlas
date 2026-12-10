@@ -1,124 +1,232 @@
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:device_info_plus/device_info_plus.dart';
 
-class SecurityPrivacyScreen extends StatefulWidget {
+import 'package:atlas/app/theme/theme_provider.dart';
+import 'package:atlas/core/services/firebase_auth_service.dart';
+
+class SecurityPrivacyScreen extends ConsumerStatefulWidget {
   const SecurityPrivacyScreen({super.key});
 
   @override
-  State<SecurityPrivacyScreen> createState() =>
+  ConsumerState<SecurityPrivacyScreen> createState() =>
       _SecurityPrivacyScreenState();
 }
 
-class _SecurityPrivacyScreenState extends State<SecurityPrivacyScreen> {
+class _SecurityPrivacyScreenState
+    extends ConsumerState<SecurityPrivacyScreen> {
   static const Color _navy = Color(0xFF173B4A);
   static const Color _teal = Color(0xFF087F70);
   static const Color _turquoise = Color(0xFF9AE9E1);
-  static const Color _background = Color(0xFFF7F9FC);
 
-  final _formKey = GlobalKey<FormState>();
+  bool get _isDarkMode => ref.watch(themeProvider);
 
-  final _currentPasswordController = TextEditingController();
-  final _newPasswordController = TextEditingController();
-  final _confirmPasswordController = TextEditingController();
+  Color get _backgroundColor =>
+      _isDarkMode ? const Color(0xFF101C22) : Colors.white;
 
-  bool _showCurrentPassword = false;
-  bool _showNewPassword = false;
-  bool _showConfirmPassword = false;
+  Color get _cardColor =>
+      _isDarkMode ? const Color(0xFF1B2A32) : Colors.white;
 
-  final List<_LoginDevice> _devices = [
-    _LoginDevice(
-      name: 'Google Pixel 7',
-      details: 'Android 14 • HealthMate v2.4',
-      lastActive: 'Active now',
-      icon: Icons.phone_android_outlined,
-      active: true,
-    ),
-    _LoginDevice(
-      name: 'Chrome on macOS',
-      details: 'Berkeley, CA',
-      lastActive: 'Last active 2 hours ago',
-      icon: Icons.laptop_mac_outlined,
-    ),
-    _LoginDevice(
-      name: 'HealthMate for iPad',
-      details: 'San Jose, CA',
-      lastActive: 'Last active Oct 22, 2024',
-      icon: Icons.tablet_mac_outlined,
-    ),
-  ];
+  Color get _primaryTextColor =>
+      _isDarkMode ? const Color(0xFFF1F5F6) : _navy;
+
+  Color get _secondaryTextColor =>
+      _isDarkMode ? const Color(0xFFB0BEC5) : const Color(0xFF4F5962);
+
+  Color get _borderColor =>
+      _isDarkMode ? const Color(0xFF344750) : const Color(0xFFE4E9EB);
+
+  Color get _mutedColor =>
+      _isDarkMode ? const Color(0xFF82949D) : const Color(0xFF555F68);
+
+  Color get _softColor =>
+      _isDarkMode ? const Color(0xFF263A43) : const Color(0xFFE4F5F2);
+
+  final FirebaseAuthService _authService = FirebaseAuthService();
+
+  String _email = '';
+  String _deviceName = 'Loading device information...';
+  String _deviceDetails = '';
+
+  bool _isLoadingDevice = true;
+  bool _isSendingResetEmail = false;
 
   @override
-  void dispose() {
-    _currentPasswordController.dispose();
-    _newPasswordController.dispose();
-    _confirmPasswordController.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    _loadAccountInformation();
+    _loadDeviceInformation();
   }
 
-  void _updatePassword() {
-    if (!_formKey.currentState!.validate()) return;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Password update submitted successfully'),
-      ),
-    );
-  }
-
-  void _signOutDevice(_LoginDevice device) {
-    if (device.active) return;
+  void _loadAccountInformation() {
+    final user = FirebaseAuth.instance.currentUser;
 
     setState(() {
-      _devices.remove(device);
+      _email = user?.email ?? '';
+    });
+  }
+
+  Future<void> _loadDeviceInformation() async {
+    try {
+      final deviceInfo = DeviceInfoPlugin();
+
+      String name;
+      String details;
+      IconData icon;
+
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        final info = await deviceInfo.androidInfo;
+
+        name = '${info.manufacturer} ${info.model}'.trim();
+        details = 'Android ${info.version.release}';
+        icon = Icons.phone_android_outlined;
+      } else if (defaultTargetPlatform == TargetPlatform.iOS) {
+        final info = await deviceInfo.iosInfo;
+
+        name = info.name;
+        details = '${info.model} • iOS ${info.systemVersion}';
+        icon = Icons.phone_iphone_outlined;
+      } else {
+        name = 'Current Device';
+        details = defaultTargetPlatform.name;
+        icon = Icons.devices_outlined;
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        _deviceName = name.isNotEmpty ? name : 'Current Device';
+        _deviceDetails = details;
+        _isLoadingDevice = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _deviceName = 'Current Device';
+        _deviceDetails = 'Device information unavailable';
+        _isLoadingDevice = false;
+      });
+    }
+  }
+
+  Future<void> _sendPasswordResetEmail() async {
+    if (_email.isEmpty) {
+      _showMessage('No email address found for this account.');
+      return;
+    }
+
+    setState(() {
+      _isSendingResetEmail = true;
     });
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('${device.name} signed out'),
-      ),
-    );
+    try {
+      await _authService.sendPasswordResetEmail(
+        email: _email,
+      );
+
+      if (!mounted) return;
+
+      _showMessage(
+        'Password reset email sent successfully to $_email',
+      );
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+
+      String message;
+
+      switch (e.code) {
+        case 'invalid-email':
+          message = 'The registered email address is invalid.';
+          break;
+        case 'user-not-found':
+          message = 'No account was found for this email address.';
+          break;
+        case 'too-many-requests':
+          message = 'Too many requests. Please try again later.';
+          break;
+        case 'network-request-failed':
+          message = 'Please check your internet connection.';
+          break;
+        default:
+          message = e.message ?? 'Unable to send password reset email.';
+      }
+
+      _showMessage(message);
+    } catch (e) {
+      if (!mounted) return;
+      _showMessage('Something went wrong. Please try again.');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSendingResetEmail = false;
+        });
+      }
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: _background,
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(30, 22, 30, 25),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildHeader(),
-              const SizedBox(height: 22),
-              _buildChangePasswordCard(),
-              const SizedBox(height: 32),
-              _buildLoginDevicesCard(),
-            ],
+    return Theme(
+      data: Theme.of(context).copyWith(
+        brightness: _isDarkMode ? Brightness.dark : Brightness.light,
+        scaffoldBackgroundColor: _backgroundColor,
+      ),
+      child: Scaffold(
+        backgroundColor: _backgroundColor,
+        body: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(30, 22, 30, 25),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildHeader(),
+                const SizedBox(height: 22),
+                _buildChangePasswordCard(),
+                const SizedBox(height: 32),
+                _buildLoginDevicesCard(),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+
+  // HEADER
 
   Widget _buildHeader() {
     return Row(
       children: [
         GestureDetector(
           onTap: () => context.pop(),
-          child: const Icon(
+          child: Icon(
             Icons.arrow_back,
-            color: _navy,
+            color: _primaryTextColor,
             size: 23,
           ),
         ),
         const SizedBox(width: 9),
-        const Text(
-          'Settings',
+        Text(
+          'Security & Privacy',
           style: TextStyle(
-            color: Colors.black,
-            fontSize: 27,
+            color: _primaryTextColor,
+            fontSize: 25,
             fontWeight: FontWeight.w800,
             letterSpacing: -0.6,
           ),
@@ -127,163 +235,106 @@ class _SecurityPrivacyScreenState extends State<SecurityPrivacyScreen> {
     );
   }
 
+  // PASSWORD RESET CARD
+
   Widget _buildChangePasswordCard() {
     return _sectionCard(
-      child: Form(
-        key: _formKey,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _sectionHeading(
-              Icons.lock_reset_rounded,
-              'Change Password',
-              'Update your account credentials to keep Atlas records safe.',
-            ),
-            const SizedBox(height: 21),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionHeading(
+            Icons.lock_reset_rounded,
+            'Reset Password',
+            'Receive a secure password reset link through your registered email address.',
+          ),
+          const SizedBox(height: 21),
 
-            _buildPasswordField(
-              label: 'Current Password',
-              controller: _currentPasswordController,
-              visible: _showCurrentPassword,
-              onVisibilityChanged: (value) {
-                setState(() => _showCurrentPassword = value);
-              },
-              icon: Icons.key_outlined,
+          Text(
+            'Registered Email Address',
+            style: TextStyle(
+              color: _secondaryTextColor,
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
             ),
-            const SizedBox(height: 17),
+          ),
+          const SizedBox(height: 8),
 
-            _buildPasswordField(
-              label: 'New Password',
-              controller: _newPasswordController,
-              visible: _showNewPassword,
-              onVisibilityChanged: (value) {
-                setState(() => _showNewPassword = value);
-              },
-              icon: Icons.lock_outline,
-              isNewPassword: true,
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(
+              horizontal: 15,
+              vertical: 15,
             ),
-            const SizedBox(height: 17),
-
-            _buildPasswordField(
-              label: 'Confirm New Password',
-              controller: _confirmPasswordController,
-              visible: _showConfirmPassword,
-              onVisibilityChanged: (value) {
-                setState(() => _showConfirmPassword = value);
-              },
-              icon: Icons.lock_outline,
-              isConfirmPassword: true,
+            decoration: BoxDecoration(
+              color: _softColor,
+              borderRadius: BorderRadius.circular(15),
             ),
-            const SizedBox(height: 21),
-
-            SizedBox(
-              width: double.infinity,
-              height: 49,
-              child: ElevatedButton(
-                onPressed: _updatePassword,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _teal,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(30),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.email_outlined,
+                  color: _navy,
+                  size: 19,
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Text(
+                    _email.isNotEmpty
+                        ? _email
+                        : 'No registered email available',
+                    style: const TextStyle(
+                      color: _navy,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-                child: const Text(
-                  'Update Password',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 21),
+
+          SizedBox(
+            width: double.infinity,
+            height: 49,
+            child: ElevatedButton(
+              onPressed: _isSendingResetEmail || _email.isEmpty
+                  ? null
+                  : _sendPasswordResetEmail,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _teal,
+                disabledBackgroundColor: _mutedColor,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(30),
+                ),
+              ),
+              child: _isSendingResetEmail
+                  ? const SizedBox(
+                width: 21,
+                height: 21,
+                child: CircularProgressIndicator(
+                  color: Colors.white,
+                  strokeWidth: 2,
+                ),
+              )
+                  : const Text(
+                'Send Password Reset Email',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildPasswordField({
-    required String label,
-    required TextEditingController controller,
-    required bool visible,
-    required ValueChanged<bool> onVisibilityChanged,
-    required IconData icon,
-    bool isNewPassword = false,
-    bool isConfirmPassword = false,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(
-            color: Color(0xFF444B55),
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        const SizedBox(height: 7),
-        Container(
-          height: 48,
-          decoration: BoxDecoration(
-            color: _turquoise,
-            borderRadius: BorderRadius.circular(30),
-          ),
-          child: TextFormField(
-            controller: controller,
-            obscureText: !visible,
-            validator: (value) {
-              if (value == null || value.isEmpty) {
-                return 'Please enter your password';
-              }
-
-              if (isNewPassword && value.length < 8) {
-                return 'Password must contain at least 8 characters';
-              }
-
-              if (isConfirmPassword &&
-                  value != _newPasswordController.text) {
-                return 'Passwords do not match';
-              }
-
-              return null;
-            },
-            style: const TextStyle(
-              color: _navy,
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-            ),
-            decoration: InputDecoration(
-              prefixIcon: Icon(
-                icon,
-                color: _navy,
-                size: 19,
-              ),
-              suffixIcon: IconButton(
-                onPressed: () => onVisibilityChanged(!visible),
-                icon: Icon(
-                  visible
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
-                  color: _navy,
-                  size: 19,
-                ),
-              ),
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              errorBorder: InputBorder.none,
-              focusedErrorBorder: InputBorder.none,
-              contentPadding: const EdgeInsets.symmetric(vertical: 13),
-              filled: false,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
+  // LOGIN DEVICE CARD
 
   Widget _buildLoginDevicesCard() {
     return _sectionCard(
@@ -292,57 +343,58 @@ class _SecurityPrivacyScreenState extends State<SecurityPrivacyScreen> {
         children: [
           _sectionHeading(
             Icons.devices_outlined,
-            'Login Devices',
-            'Review all authenticated sessions for this account.',
+            'Login Device',
+            'Information about the device currently signed in to your Atlas account.',
           ),
           const SizedBox(height: 21),
-          ..._devices.map(
-                (device) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: _buildDeviceTile(device),
-            ),
-          ),
+
+          _buildCurrentDeviceTile(),
         ],
       ),
     );
   }
 
-  Widget _buildDeviceTile(_LoginDevice device) {
+  Widget _buildCurrentDeviceTile() {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(
         horizontal: 16,
-        vertical: 16,
+        vertical: 17,
       ),
       decoration: BoxDecoration(
-        color: _turquoise,
+        color: _softColor,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Row(
         children: [
           Icon(
-            device.icon,
+            defaultTargetPlatform == TargetPlatform.iOS
+                ? Icons.phone_iphone_outlined
+                : defaultTargetPlatform == TargetPlatform.android
+                ? Icons.phone_android_outlined
+                : Icons.devices_outlined,
             color: _navy,
-            size: 21,
+            size: 23,
           ),
           const SizedBox(width: 16),
+
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  device.name,
+                  _isLoadingDevice
+                      ? 'Detecting device...'
+                      : _deviceName,
                   style: const TextStyle(
                     color: _navy,
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: 4),
                 Text(
-                  device.active
-                      ? device.details
-                      : '${device.lastActive} • ${device.details}',
+                  _deviceDetails,
                   style: const TextStyle(
                     color: Color(0xFF44545B),
                     fontSize: 10,
@@ -352,47 +404,47 @@ class _SecurityPrivacyScreenState extends State<SecurityPrivacyScreen> {
               ],
             ),
           ),
-          const SizedBox(width: 7),
-          _buildDeviceAction(device),
+
+          const SizedBox(width: 8),
+
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 11,
+              vertical: 9,
+            ),
+            decoration: BoxDecoration(
+              color: _teal,
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: const Text(
+              'Active now',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildDeviceAction(_LoginDevice device) {
-    return GestureDetector(
-      onTap: device.active ? null : () => _signOutDevice(device),
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: 11,
-          vertical: 9,
-        ),
-        decoration: BoxDecoration(
-          color: _teal,
-          borderRadius: BorderRadius.circular(22),
-        ),
-        child: Text(
-          device.active ? 'Active now' : 'Sign Out',
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 10,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-    );
-  }
+  // SECTION CARD
 
   Widget _sectionCard({required Widget child}) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(23, 23, 23, 23),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: _cardColor,
         borderRadius: BorderRadius.circular(25),
+        border: Border.all(color: _borderColor),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.025),
+            color: Colors.black.withValues(
+              alpha: _isDarkMode ? 0.12 : 0.025,
+            ),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -401,6 +453,8 @@ class _SecurityPrivacyScreenState extends State<SecurityPrivacyScreen> {
       child: child,
     );
   }
+
+  // SECTION HEADING
 
   Widget _sectionHeading(
       IconData icon,
@@ -413,25 +467,28 @@ class _SecurityPrivacyScreenState extends State<SecurityPrivacyScreen> {
         Container(
           width: 40,
           height: 40,
-          decoration: const BoxDecoration(
-            color: _turquoise,
+          decoration: BoxDecoration(
+            color: _isDarkMode
+                ? const Color(0xFF344750)
+                : _turquoise,
             shape: BoxShape.circle,
           ),
           child: Icon(
             icon,
-            color: _navy,
+            color: _isDarkMode ? _turquoise : _navy,
             size: 21,
           ),
         ),
         const SizedBox(width: 12),
+
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 title,
-                style: const TextStyle(
-                  color: _navy,
+                style: TextStyle(
+                  color: _primaryTextColor,
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                 ),
@@ -439,8 +496,8 @@ class _SecurityPrivacyScreenState extends State<SecurityPrivacyScreen> {
               const SizedBox(height: 3),
               Text(
                 subtitle,
-                style: const TextStyle(
-                  color: Color(0xFF4F5962),
+                style: TextStyle(
+                  color: _secondaryTextColor,
                   fontSize: 12,
                   height: 1.45,
                 ),
@@ -451,20 +508,4 @@ class _SecurityPrivacyScreenState extends State<SecurityPrivacyScreen> {
       ],
     );
   }
-}
-
-class _LoginDevice {
-  final String name;
-  final String details;
-  final String lastActive;
-  final IconData icon;
-  final bool active;
-
-  const _LoginDevice({
-    required this.name,
-    required this.details,
-    required this.lastActive,
-    required this.icon,
-    this.active = false,
-  });
 }

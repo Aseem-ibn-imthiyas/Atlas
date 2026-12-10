@@ -47,16 +47,52 @@ Color _exploreBorder(BuildContext context) {
 // EXPLORE SCREEN
 // ============================================================
 
-class ExploreScreen extends ConsumerWidget {
+
+class ExploreScreen extends ConsumerStatefulWidget {
   const ExploreScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ExploreScreen> createState() => _ExploreScreenState();
+}
+
+class _ExploreScreenState extends ConsumerState<ExploreScreen> {
+  final TextEditingController _searchController =
+  TextEditingController();
+
+  String _searchQuery = '';
+  String _selectedCategory = 'All';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _onSearchChanged(String value) {
+    setState(() {
+      _searchQuery = value.trim().toLowerCase();
+    });
+  }
+
+  void _onCategoryChanged(String category) {
+    setState(() {
+      _selectedCategory = category;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final isDark = ref.watch(themeProvider);
 
     final background = isDark
         ? const Color(0xFF101C22)
         : const Color(0xFFF7FCFC);
+
+    final hasActiveSearch = _searchQuery.isNotEmpty;
+    final hasActiveCategory = _selectedCategory != 'All';
+
+    final showFilteredResults =
+        hasActiveSearch || hasActiveCategory;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle(
@@ -91,17 +127,35 @@ class ExploreScreen extends ConsumerWidget {
                     child: ConnectionStatusBadge(),
                   ),
                   const SizedBox(height: 16),
-                  const DestinationSearch(),
+
+                  DestinationSearch(
+                    controller: _searchController,
+                    onChanged: _onSearchChanged,
+                  ),
+
                   const SizedBox(height: 18),
-                  const CategoryFilters(),
+
+                  CategoryFilters(
+                    selectedCategory: _selectedCategory,
+                    onCategoryChanged: _onCategoryChanged,
+                  ),
+
                   const SizedBox(height: 24),
-                  const FeaturedDestination(),
-                  const SizedBox(height: 24),
-                  PopularDestinations(),
-                  const SizedBox(height: 24),
-                  const ExploreInterests(),
-                  const SizedBox(height: 24),
-                  const AllDestinations(),
+
+                  if (showFilteredResults)
+                    AllDestinations(
+                      searchQuery: _searchQuery,
+                      selectedCategory: _selectedCategory,
+                    )
+                  else ...[
+                    const FeaturedDestination(),
+                    const SizedBox(height: 24),
+                    PopularDestinations(),
+                    const SizedBox(height: 24),
+                    const ExploreInterests(),
+                    const SizedBox(height: 24),
+                    const AllDestinations(),
+                  ],
                 ],
               ),
             ),
@@ -114,6 +168,7 @@ class ExploreScreen extends ConsumerWidget {
     );
   }
 }
+
 
 // ============================================================
 // EXPLORE HEADER
@@ -155,136 +210,112 @@ class ExploreHeader extends StatelessWidget {
 // DESTINATION SEARCH
 // ============================================================
 
+
 class DestinationSearch extends StatelessWidget {
-  const DestinationSearch({super.key});
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+
+  const DestinationSearch({
+    super.key,
+    required this.controller,
+    required this.onChanged,
+  });
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
 
-    return Row(
-      children: [
-        Expanded(
-          child: Container(
-            height: 52,
-            decoration: BoxDecoration(
-              color: _exploreSurface(context),
-              borderRadius: BorderRadius.circular(30),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.04),
-                  blurRadius: 12,
-                  offset: const Offset(0, 3),
-                ),
-              ],
-            ),
-            child: TextField(
-              style: TextStyle(
-                color: _explorePrimaryText(context),
-                fontSize: 14,
-              ),
-              decoration: InputDecoration(
-                hintText: l10n.searchDestinations,
-                hintStyle: TextStyle(
-                  color: _exploreSecondaryText(context),
-                  fontSize: 14,
-                ),
-                prefixIcon: Icon(
-                  Icons.search_rounded,
-                  color: _isDarkMode(context)
-                      ? const Color(0xFFB0BEC5)
-                      : Colors.grey.shade600,
-                  size: 21,
-                ),
-                border: InputBorder.none,
-                contentPadding: const EdgeInsets.symmetric(
-                  vertical: 16,
-                ),
-              ),
-            ),
+    return Container(
+      height: 52,
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: _exploreSurface(context),
+        borderRadius: BorderRadius.circular(30),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 12,
+            offset: const Offset(0, 3),
           ),
+        ],
+      ),
+      child: TextField(
+        controller: controller,
+        onChanged: onChanged,
+        textInputAction: TextInputAction.search,
+        style: TextStyle(
+          color: _explorePrimaryText(context),
+          fontSize: 14,
         ),
-        const SizedBox(width: 12),
-        Container(
-          width: 52,
-          height: 52,
-          decoration: BoxDecoration(
-            color: AppColors.secondary,
-            shape: BoxShape.circle,
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.secondary.withValues(alpha: 0.20),
-                blurRadius: 10,
-                offset: const Offset(0, 4),
-              ),
-            ],
+        decoration: InputDecoration(
+          hintText: l10n.searchDestinations,
+          hintStyle: TextStyle(
+            color: _exploreSecondaryText(context),
+            fontSize: 14,
           ),
-          child: IconButton(
+          prefixIcon: Icon(
+            Icons.search_rounded,
+            color: _isDarkMode(context)
+                ? const Color(0xFFB0BEC5)
+                : Colors.grey.shade600,
+            size: 21,
+          ),
+          suffixIcon: controller.text.isNotEmpty
+              ? IconButton(
             onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(l10n.destinationFiltersComingSoon),
-                  behavior: SnackBarBehavior.floating,
-                ),
-              );
+              controller.clear();
+              onChanged('');
             },
-            icon: const Icon(
-              Icons.tune_rounded,
-              color: Colors.white,
-              size: 23,
+            icon: Icon(
+              Icons.close_rounded,
+              color: _exploreSecondaryText(context),
+              size: 19,
             ),
+          )
+              : null,
+          border: InputBorder.none,
+          contentPadding: const EdgeInsets.symmetric(
+            vertical: 16,
           ),
         ),
-      ],
+      ),
     );
   }
 }
+
 
 // ============================================================
 // CATEGORY FILTERS
 // ============================================================
 
-class CategoryFilters extends StatefulWidget {
-  const CategoryFilters({super.key});
 
-  @override
-  State<CategoryFilters> createState() => _CategoryFiltersState();
-}
+class CategoryFilters extends StatelessWidget {
+  final String selectedCategory;
+  final ValueChanged<String> onCategoryChanged;
 
-class _CategoryFiltersState extends State<CategoryFilters> {
-  int _selectedIndex = 0;
+  const CategoryFilters({
+    super.key,
+    required this.selectedCategory,
+    required this.onCategoryChanged,
+  });
 
   static const List<_CategoryItem> _categories = [
-    _CategoryItem(labelKey: 'all', icon: Icons.apps_rounded),
-    _CategoryItem(labelKey: 'nature', icon: Icons.park_outlined),
-    _CategoryItem(
-      labelKey: 'beaches',
-      icon: Icons.beach_access_outlined,
-    ),
-    _CategoryItem(
-      labelKey: 'culture',
-      icon: Icons.temple_buddhist_outlined,
-    ),
-    _CategoryItem(
-      labelKey: 'heritage',
-      icon: Icons.account_balance_outlined,
-    ),
-    _CategoryItem(
-      labelKey: 'wildlife',
-      icon: Icons.pets_outlined,
-    ),
+    _CategoryItem(labelKey: 'all', value: 'All', icon: Icons.apps_rounded),
+    _CategoryItem(labelKey: 'nature', value: 'Nature', icon: Icons.park_outlined),
+    _CategoryItem(labelKey: 'beach', value: 'Beach', icon: Icons.beach_access_outlined),
+    _CategoryItem(labelKey: 'culture', value: 'Culture', icon: Icons.temple_buddhist_outlined),
+    _CategoryItem(labelKey: 'heritage', value: 'Heritage', icon: Icons.account_balance_outlined),
+    _CategoryItem(labelKey: 'wildlife', value: 'Wildlife', icon: Icons.pets_outlined),
+    _CategoryItem(labelKey: 'adventure', value: 'Adventure', icon: Icons.hiking_rounded),
   ];
 
-  String _getCategoryLabel(
-      AppLocalizations l10n,
-      String key,
-      ) {
+  String _getCategoryLabel(AppLocalizations l10n, String key) {
     switch (key) {
       case 'all':
         return l10n.all;
       case 'nature':
         return l10n.nature;
-      case 'beaches':
+      case 'beach':
         return l10n.beaches;
       case 'culture':
         return l10n.culture;
@@ -292,6 +323,8 @@ class _CategoryFiltersState extends State<CategoryFilters> {
         return l10n.heritage;
       case 'wildlife':
         return l10n.wildlife;
+      case 'adventure':
+        return l10n.adventure;
       default:
         return key;
     }
@@ -310,14 +343,10 @@ class _CategoryFiltersState extends State<CategoryFilters> {
         const SizedBox(width: 10),
         itemBuilder: (context, index) {
           final category = _categories[index];
-          final isSelected = _selectedIndex == index;
+          final isSelected = selectedCategory == category.value;
 
           return GestureDetector(
-            onTap: () {
-              setState(() {
-                _selectedIndex = index;
-              });
-            },
+            onTap: () => onCategoryChanged(category.value),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 250),
               curve: Curves.easeInOut,
@@ -366,13 +395,16 @@ class _CategoryFiltersState extends State<CategoryFilters> {
 
 class _CategoryItem {
   final String labelKey;
+  final String value;
   final IconData icon;
 
   const _CategoryItem({
     required this.labelKey,
+    required this.value,
     required this.icon,
   });
 }
+
 
 // ============================================================
 // FEATURED DESTINATION
@@ -1004,7 +1036,7 @@ class ExploreInterests extends StatelessWidget {
       'countKey': 'exploreNature',
     },
     {
-      'nameKey': 'beaches',
+      'nameKey': 'beach',
       'image': 'assets/images/Unawattuna.png',
       'countKey': 'exploreBeaches',
     },
@@ -1071,7 +1103,7 @@ class _InterestCard extends StatelessWidget {
     switch (key) {
       case 'nature':
         return l10n.nature;
-      case 'beaches':
+      case 'beach':
         return l10n.beaches;
       case 'culture':
         return l10n.culture;
@@ -1190,8 +1222,16 @@ class _InterestCard extends StatelessWidget {
 // ALL DESTINATIONS
 // ============================================================
 
+
 class AllDestinations extends StatefulWidget {
-  const AllDestinations({super.key});
+  final String searchQuery;
+  final String selectedCategory;
+
+  const AllDestinations({
+    super.key,
+    this.searchQuery = '',
+    this.selectedCategory = 'All',
+  });
 
   @override
   State<AllDestinations> createState() => _AllDestinationsState();
@@ -1207,7 +1247,7 @@ class _AllDestinationsState extends State<AllDestinations> {
   List<Map<String, String>> _prepareDestinations(
       List<Map<String, dynamic>> documents,
       ) {
-    final result = documents.map((destination) {
+    var result = documents.map((destination) {
       return <String, String>{
         'id': destination['id']?.toString() ?? '',
         'name': destination['name']?.toString() ?? '',
@@ -1220,6 +1260,26 @@ class _AllDestinationsState extends State<AllDestinations> {
       };
     }).toList();
 
+    // Filter by selected category.
+    if (widget.selectedCategory != 'All') {
+      result = result.where((destination) {
+        return destination['category']?.trim().toLowerCase() ==
+            widget.selectedCategory.trim().toLowerCase();
+      }).toList();
+    }
+
+    // Search by destination name or location.
+    if (widget.searchQuery.isNotEmpty) {
+      result = result.where((destination) {
+        final name = destination['name']!.toLowerCase();
+        final location = destination['location']!.toLowerCase();
+
+        return name.contains(widget.searchQuery) ||
+            location.contains(widget.searchQuery);
+      }).toList();
+    }
+
+    // Sorting.
     if (_sortBy == 'Name') {
       result.sort(
             (a, b) => a['name']!.compareTo(b['name']!),
@@ -1245,6 +1305,9 @@ class _AllDestinationsState extends State<AllDestinations> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+
+    final isSearching = widget.searchQuery.isNotEmpty;
+    final isFiltering = widget.selectedCategory != 'All';
 
     return StreamBuilder<List<Map<String, dynamic>>>(
       stream: _destinationService.getDestinations(),
@@ -1280,11 +1343,27 @@ class _AllDestinationsState extends State<AllDestinations> {
           return Center(
             child: Padding(
               padding: const EdgeInsets.all(20),
-              child: Text(
-                l10n.noDestinations,
-                style: TextStyle(
-                  color: _exploreSecondaryText(context),
-                ),
+              child: Column(
+                children: [
+                  Icon(
+                    Icons.search_off_rounded,
+                    size: 38,
+                    color: _exploreSecondaryText(context),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    isSearching
+                        ? 'No destinations found for "${widget.searchQuery}"'
+                        : isFiltering
+                        ? 'No destinations found in ${widget.selectedCategory}'
+                        : l10n.noDestinations,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: _exploreSecondaryText(context),
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
               ),
             ),
           );
@@ -1297,7 +1376,11 @@ class _AllDestinationsState extends State<AllDestinations> {
               children: [
                 Expanded(
                   child: Text(
-                    l10n.allDestinations,
+                    isSearching
+                        ? 'Search Results'
+                        : isFiltering
+                        ? '${widget.selectedCategory} Destinations'
+                        : l10n.allDestinations,
                     style: TextStyle(
                       color: _explorePrimaryText(context),
                       fontSize: 18,
@@ -1463,6 +1546,7 @@ class _AllDestinationsState extends State<AllDestinations> {
     );
   }
 }
+
 
 // ============================================================
 // ALL DESTINATIONS - GRID CARD

@@ -509,9 +509,11 @@ class NextAdventureCard extends StatelessWidget {
         ? null
         : matchingDestinations.first;
 
-    final coverImage = imageUrl(trip?['coverImage']).isNotEmpty
+    final coverImage = hasTrip
+        ? (imageUrl(trip?['coverImage']).isNotEmpty
         ? imageUrl(trip?['coverImage'])
-        : imageUrl(destination?['imageUrl']);
+        : imageUrl(destination?['imageUrl']))
+        : '';
 
     return Container(
       height: 190,
@@ -524,13 +526,24 @@ class NextAdventureCard extends StatelessWidget {
       child: Stack(
         children: [
           Positioned.fill(
-            child: coverImage.isNotEmpty
+            child: hasTrip
+                ? (coverImage.isNotEmpty
                 ? Image.network(
               coverImage,
               fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => const SizedBox(),
+              errorBuilder: (_, _, _) => Image.asset(
+                'assets/images/Elle.png',
+                fit: BoxFit.cover,
+              ),
             )
-                : const SizedBox(),
+                : Image.asset(
+              'assets/images/Elle.png',
+              fit: BoxFit.cover,
+            ))
+                : Image.asset(
+              'assets/images/Elle.png',
+              fit: BoxFit.cover,
+            ),
           ),
           Positioned.fill(
             child: DecoratedBox(

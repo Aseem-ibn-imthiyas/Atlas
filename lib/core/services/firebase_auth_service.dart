@@ -16,11 +16,18 @@ class FirebaseAuthService {
     required String email,
     required String password,
   }) async {
-    return await _firebaseAuth.createUserWithEmailAndPassword(
+    final credential =
+    await _firebaseAuth.createUserWithEmailAndPassword(
       email: email.trim(),
       password: password,
     );
+
+    // Sign out immediately after successful registration.
+    await _firebaseAuth.signOut();
+
+    return credential;
   }
+
 
   // Sign in an existing user
   Future<UserCredential> signIn({
